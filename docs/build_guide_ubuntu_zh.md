@@ -23,7 +23,7 @@ cd linux-6.18
 git am /path/to/linux-mainline-hisi-9000c/patches/*.patch
 ```
 
-补丁按 `0001` .. `0007` 顺序排列，可在干净的 `v6.18` 上直接应用。
+补丁按 `0001` .. `0018` 顺序排列，可在干净的 `v6.18` 上直接应用。
 
 ## 2. 配置
 
@@ -34,8 +34,10 @@ make charlotte_defconfig
 ```
 
 该配置片段启用了串口控制台、UFS（`SCSI_UFS_CHARLOTTE`）、PCIe
-（`PCIE_CHARLOTTE`）、板载 SATA（`SATA_AHCI`）以及 amdgpu
-（`DRM_AMDGPU`，内置）。
+（`PCIE_CHARLOTTE`）、板载 SATA（`SATA_AHCI`）、amdgpu
+（`DRM_AMDGPU`，内置）、CPU 调频（`CPU_FREQ` +
+`ARM_CHARLOTTE_CPUFREQ`，含 schedutil/userspace governor）以及
+`USER_NS` / `SYSVIPC` / `IPC_NS`（flatpak/docker 所需）。
 
 ## 3. 编译
 
@@ -48,3 +50,12 @@ make -j12 Image dtbs modules
 - `arch/arm64/boot/Image`
 - `arch/arm64/boot/dts/hisilicon/charlotte-9000c.dtb`
 - 模块位于构建目录（`modules_install` 用于打包/安装）
+
+启动后可用下面的命令确认调频：
+
+```sh
+ls /sys/devices/system/cpu/cpufreq/
+cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies
+```
+
+寄存器、OPP 表和 governor 用法见 [cpufreq_zh.md](cpufreq_zh.md)。

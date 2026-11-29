@@ -23,6 +23,8 @@
 | 4 | 根文件系统 / 存储 | **已解决** | UFS（HUF S）已移植，HS-G4 / 2 lanes，读约 931 MB/s。 |
 | 5 | PCIe | **已解决** | PCIe0（板载 SATA）和 PCIe1（x1 插槽）均训练到 Gen3 x1；PCIe1 经 FF-A 放行和 56 MiB 窗口访问。 |
 | 6 | amdgpu | **可用** | X11 GNOME 和 Weston Wayland 均可用；GNOME Wayland 待 logind ACL 修复。 |
+| 7 | CPU 调频 | **已解决** | hw_vote + OPP，三簇 335–1550 / 335–2180 / 1120–2300 MHz；`charlotte-hv`，schedutil/userspace 可用。 |
+| 8 | 用户/IPC 命名空间 | **已启用** | `USER_NS` / `SYSVIPC` / `IPC_NS`，flatpak/docker 可用。 |
 
 **当前机器状态**：厂商 5.10 仍是默认；6.18 是独立测试镜像。
 

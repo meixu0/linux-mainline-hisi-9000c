@@ -33,6 +33,14 @@ The board boots through UEFI. The stock vendor 5.10 kernel
 | amdgpu                                | not built   | yes: X11 GNOME, Weston and GNOME Wayland; radeonsi/GLES 3.2; 4K↔1080p mode switching fixed; known issues below |
 | Display (vendor DPU/HDMI)             | yes         | not yet (vendor `dkmd` only)                                              |
 | Network in initramfs                  | n/a         | yes (`net-dhcp`)                                                          |
+| CPU frequency scaling (`cpufreq`)     | yes         | yes: 3 clusters with `charlotte-hv` (hw_vote); 335–1550 / 335–2180 / 1120–2300 MHz |
+| User/IPC namespaces (flatpak/docker)  | yes         | yes: `USER_NS`, `SYSVIPC`, `IPC_NS`                                        |
+
+CPUFreq goes through the vendor hw_vote block because the SoC has no
+mainline clock provider; `charlotte-hv` exposes three policies (little,
+middle, big).  `USER_NS` + `SYSVIPC` + `IPC_NS` let flatpak and docker
+create user and IPC namespaces.  See [中文](docs/cpufreq_zh.md) for the
+register map, OPP tables and verification.
 
 ### Patch sources
 
@@ -62,6 +70,8 @@ Kirin 9000C UFS/PCIe/clock blocks are different.
 - `0014`: use I/O accessors for SI reset magic and UVD messages
 - `0015`: restore DCE vblank/pageflip IRQs after a modeset
 - `0016`: only unpin the old FB when legacy set_base pinned it
+- `0017`: add the `charlotte-hv` CPUFreq driver and hw_vote/OPP tables
+- `0018`: split the PCIe1 windows to match the running board
 
 ### Known issues / current work
 
@@ -112,6 +122,7 @@ Kirin 9000C UFS/PCIe/clock blocks are different.
 - Build guide (Ubuntu/Debian on the board): [English](docs/build_guide_ubuntu_en.md) | [中文](docs/build_guide_ubuntu_zh.md)
 - UFS bring-up notes: [中文](docs/ufs_bringup_zh.md)
 - PCIe / amdgpu notes: [中文](docs/pci_amdgpu_zh.md)
+- CPU frequency scaling (hw_vote / OPP / governors): [中文](docs/cpufreq_zh.md)
 - amdgpu bring-up and desktop evidence: [中文](docs/amdgpu_bringup_zh.md)
 - scanout BO pin analysis (greeter PAM / 4K fbcon / 0016): [中文](docs/scanout_bo_pin_zh.md)
 - USB Ethernet / network notes: [中文](docs/net_bringup_zh.md)

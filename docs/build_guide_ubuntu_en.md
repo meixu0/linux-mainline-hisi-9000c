@@ -23,7 +23,7 @@ cd linux-6.18
 git am /path/to/linux-mainline-hisi-9000c/patches/*.patch
 ```
 
-The series is ordered (`0001` .. `0007`) and applies cleanly on a pristine
+The series is ordered (`0001` .. `0018`) and applies cleanly on a pristine
 `v6.18`.
 
 ## 2. Configure
@@ -35,8 +35,10 @@ make charlotte_defconfig
 ```
 
 The fragment enables the UART console, UFS (`SCSI_UFS_CHARLOTTE`), PCIe
-(`PCIE_CHARLOTTE`), the onboard SATA (`SATA_AHCI`) and amdgpu
-(`DRM_AMDGPU`, built-in).
+(`PCIE_CHARLOTTE`), the onboard SATA (`SATA_AHCI`), amdgpu
+(`DRM_AMDGPU`, built-in), CPU frequency scaling (`CPU_FREQ` +
+`ARM_CHARLOTTE_CPUFREQ`, with the schedutil/userspace governors) and
+`USER_NS` / `SYSVIPC` / `IPC_NS` (for flatpak/docker).
 
 ## 3. Build
 
@@ -49,3 +51,13 @@ Artifacts:
 - `arch/arm64/boot/Image`
 - `arch/arm64/boot/dts/hisilicon/charlotte-9000c.dtb`
 - modules under the build tree (`modules_install` stages them for packaging)
+
+After boot, verify the cpufreq policies with:
+
+```sh
+ls /sys/devices/system/cpu/cpufreq/
+cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies
+```
+
+See [cpufreq_zh.md](cpufreq_zh.md) for the register map, OPP tables and
+governor usage.

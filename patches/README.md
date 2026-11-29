@@ -21,10 +21,12 @@ Baseline: upstream `v6.18`. Apply in order with `git am`.
 | 0014 | drm/amdgpu: use I/O accessors for SI reset magic and UVD messages | GPU |
 | 0015 | drm/amdgpu: restore DCE vblank and pageflip IRQs after a modeset | GPU |
 | 0016 | drm/amdgpu: only unpin the old FB when legacy set_base pinned it | GPU |
+| 0017 | cpufreq: charlotte: add hw_vote based CPUFreq support | cpufreq |
+| 0018 | arm64: dts: charlotte: split the PCIe1 windows like the running board | DTS |
 
 ## Status
 
-0001-0016 are functional.  PCIe1 (the external x1 slot) trains, enumerates
+0001-0018 are functional.  PCIe1 (the external x1 slot) trains, enumerates
 and gives the card a 256 MiB BAR0; on this board BAR0 is relocated to bus
 `0x90000000` and the CPU reaches 56 MiB of it through the low window at
 `0xea200000`.  0009 also programs the inbound iATU windows for device DMA
@@ -44,6 +46,19 @@ patch) while the compositor keeps 4K.  See
 `docs/amdgpu_bringup_zh.md` for the evidence and the remaining
 observations.
 
+Patch 0017 adds the `charlotte-hv` CPUFreq driver.  The three CPU
+clusters have no mainline clock provider, so the driver votes through the
+vendor hw_vote block at `0xff340000` and exposes 335–1550 MHz (little),
+335–2180 MHz (middle) and 1120–2300 MHz (big) through OPP tables.
+`schedutil` and the `userspace` governor both work; pinning a frequency
+changes `scaling_cur_freq` and the hardware result readback
+(`cpuinfo_cur_freq`).  See `docs/cpufreq_zh.md`.
+
+Patch 0018 splits the PCIe1 windows as used on the running board: a
+1 MiB 32-bit non-prefetchable window for the registers/ROM, plus the
+56 MiB 64-bit prefetchable window at bus `0x90000000` (CPU `0xea200000`)
+for the Oland BAR0.  PCIe1 and amdgpu were validated with this split.
+
 
 ## Apply
 
@@ -54,7 +69,7 @@ git am /path/to/patches/*.patch
 ```
 
 The series has been verified with `git am` on a clean `v6.18` checkout: all
-sixteen commits replay without conflicts.
+eighteen commits replay without conflicts.
 
 ## Notes
 

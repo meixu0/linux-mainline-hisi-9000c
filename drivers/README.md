@@ -11,6 +11,7 @@ patches remain the authoritative form.
 | `ufs/ufs-charlotte.c` | `drivers/ufs/host/ufs-charlotte.c` | 0005 |
 | `pci/pcie-charlotte.c` | `drivers/pci/controller/dwc/pcie-charlotte.c` | 0007, 0009 |
 | `misc/dss-power-probe.c` | `drivers/misc/dss-power-probe.c` | 0003 |
+| `cpufreq/charlotte-cpufreq.c` | `drivers/cpufreq/charlotte-cpufreq.c` | 0017 |
 | `gpu/drm/amd/amdgpu/amdgpu_drv.c` | `drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c` | 0010 |
 | `gpu/drm/amd/amdgpu/gmc_v6_0.c` | `drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c` | 0010, 0011, 0013 |
 | `gpu/drm/amd/amdgpu/amdgpu_ttm.c` | `drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c` | 0011, 0012 |
@@ -34,6 +35,14 @@ It reproduces the vendor cold-boot power-on sequence and nothing else:
 The non-obvious register is `PCIECTRL0` bit 11 (`PCIEIO_OE_EN_HARD_BYPASS`).
 The vendor driver clears it; leaving it set keeps the link in LTSSM polling
 forever even though the PHY PLL is locked.
+
+## Notes on `charlotte-cpufreq.c`
+
+The three CPU clusters have no mainline clock provider.  The driver votes
+through the vendor hw_vote block at `0xff340000` and uses the OPP tables in
+the board DTS.  It registers one hvdev per policy, reads the current
+frequency from the result register and exposes 335–1550 / 335–2180 /
+1120–2300 MHz.  See `docs/cpufreq_zh.md`.
 
 ## Notes on the amdgpu mirrors
 

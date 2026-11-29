@@ -32,6 +32,13 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 | Radeon 显卡（Oland）           | —         | **是**：5 个 ring + 5 个 IB 测试全部通过，fbdev 输出正常、屏幕文字可读                                                                            |
 | amdgpu                     | 未编入       | **X11 / Weston / GNOME Wayland 可用（有已知问题）**：GMC/GART、UVD、DVI-I-1/合成器正常（关闭 DRM fbdev 后无 fb0）；radeonsi 下 GL 4.6 / GLES 3.2。GNOME Wayland 4K@30 vsync 约 29.7 FPS、1080p@60 约 52–59 FPS，关 vsync 3139 FPS；4K↔1080p 切换已由补丁 0015 修复，X11/Wayland 均已复测 |
 | 显示（厂商 DPU/HDMI）            | 是         | 尚未（只有厂商 `dkmd`）                                                                                                             |
+| CPU 调频（`cpufreq`）             | 是         | 是：三簇 `charlotte-hv`（hw_vote），335–1550 / 335–2180 / 1120–2300 MHz；schedutil/userspace |
+| 用户/IPC 命名空间（flatpak/docker） | 是         | 是：`USER_NS` / `SYSVIPC` / `IPC_NS` 已启用 |
+
+调频走厂商 hw_vote 块（SoC 没有主线 clock provider），`charlotte-hv`
+暴露三个 policy（little / middle / big）。`USER_NS` + `SYSVIPC` +
+`IPC_NS` 让 flatpak/docker 可以创建用户和 IPC 命名空间。寄存器、
+OPP 表和实测见 [cpufreq_zh.md](cpufreq_zh.md)。
 
 ### 补丁来源
 
@@ -65,6 +72,8 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 - `0014`：reset magic 和 UVD 消息缓冲区改用 I/O 访问器
 - `0015`：modeset 后恢复 DCE vblank/pageflip 中断掩码，修复 4K↔1080p 切换
 - `0016`：legacy set_base 只对确实持有 pin 的旧 FB 做 unpin，消除启动时 ttm_bo_unpin WARNING
+- `0017`：加入 `charlotte-hv` CPUFreq 驱动与 hw_vote/OPP 表
+- `0018`：按运行板拆分 PCIe1 窗口（1 MiB 32-bit + 56 MiB 64-bit）
 - 实测与证据见 [amdgpu_bringup_zh.md](amdgpu_bringup_zh.md)
 
 ### 工具
@@ -77,6 +86,7 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 - 构建指南（板端 Ubuntu/Debian）：[English](build_guide_ubuntu_en.md) | [中文](build_guide_ubuntu_zh.md)
 - UFS 移植笔记：[中文](ufs_bringup_zh.md)
 - PCIe / amdgpu 笔记：[中文](pci_amdgpu_zh.md)
+- CPU 调频（hw_vote / OPP / governor）：[中文](cpufreq_zh.md)
 - PCIe1 / FF-A / 64 位窗口：[中文](pcie1_ffa_bar_zh.md)
 - amdgpu 迁移记录：[中文](amdgpu_bringup_zh.md)
 - scanout BO pin 失败分析（greeter PAM / 4K fbcon / 0016）：[中文](scanout_bo_pin_zh.md)
