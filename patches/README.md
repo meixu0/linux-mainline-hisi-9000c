@@ -35,7 +35,8 @@ Debian `6.18.12+deb13-arm64` with the board overrides: amdgpu built in,
 `CONFIG_DRM_RADEON` off, UFS / KVM / namespaces / binderfs and the common
 filesystems built in, and 253 common GCN firmware files embedded through
 `CONFIG_EXTRA_FIRMWARE`.  The resulting kernel reports
-`6.18.0-charlotte-parity`.
+`6.18.0-charlotte-parity`.  The build tree adds a `+` suffix, so the tested
+board and CI images report `6.18.0-charlotte-parity+`.
 
 PCIe1 (the external x1 slot) trains, enumerates
 and gives the card a 256 MiB BAR0; on this board BAR0 is relocated to bus

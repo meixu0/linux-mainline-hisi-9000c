@@ -4,7 +4,7 @@
 
 - 日期：2026-11-30
 - 平台：QHW-100（Kirin 9000C，8c12t / 12 个逻辑 CPU）
-- 内核：`6.18.0-charlotte-parity`（`patches/0001`–`0021`）
+- 内核：`6.18.0-charlotte-parity+`（与板端实测一致；`patches/0001`–`0021`）
 
 ## 1. 结论
 
