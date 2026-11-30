@@ -1,63 +1,100 @@
 [中文](build_guide_ubuntu_zh.md) | English
 
-# Build guide (Ubuntu/Debian on the board)
+# Build guide (Ubuntu/Debian or cross compile)
 
-All commands below run **on the board itself** (aarch64 native build, 8c12t / 12 logical CPUs).
-Building on a cross-compile host works too; only the `make` invocations change.
+The commands below run from the repository root.  Native builds on the board
+(aarch64, 8c12t / 12 logical CPUs) and cross builds on an x86_64 host both
+work; only `CROSS_COMPILE` changes.
 
 ## 0. Prerequisites
 
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential bison flex bc libssl-dev libelf-dev \
-    device-tree-compiler cpio kmod git
+    libncurses-dev device-tree-compiler cpio kmod git curl xz-utils zstd
+# cross build only:
+sudo apt-get install -y gcc-aarch64-linux-gnu
 ```
 
-## 1. Fetch the kernel and apply the series
+## 1. Prepare the GPU firmware
+
+The 6.18 configuration embeds the common GCN firmware sets through
+`CONFIG_EXTRA_FIRMWARE`, so every listed file must exist in the kernel tree
+before the build:
+
+```sh
+export FW_DIR="$PWD/firmware"
+scripts/ci/fetch_firmware.sh
+```
+
+The script reads `CONFIG_EXTRA_FIRMWARE` from
+`defconfig/charlotte_6.18_defconfig` (253 `amdgpu/<codename>_*.bin` files) and
+takes each file from `/lib/firmware` (including `.zst`/`.xz` variants) or from
+pinned `linux-firmware` mirrors.  Set `FW_SRC` to use a different local
+firmware root.
+
+## 2. Build
+
+```sh
+export FW_DIR="$PWD/firmware"
+export KERN_SRC="$PWD/linux-6.18"
+export OUT="$PWD/charlotte-out"
+export CROSS_COMPILE=aarch64-linux-gnu-   # omit on the board
+scripts/ci/build_kernel.sh
+```
+
+The script:
+
+1. clones upstream `v6.18` (`KERNEL_TAG`, shallow) if `KERN_SRC` is absent;
+2. applies `patches/*.patch` (`0001` .. `0021`) with `git am`;
+3. copies the configured firmware into `firmware/amdgpu/` in the kernel tree;
+4. installs `defconfig/charlotte_6.18_defconfig` as `charlotte_defconfig` and
+   runs `make charlotte_defconfig`;
+5. builds `Image`, `dtbs` and `modules`;
+6. collects artifacts into `OUT`.
+
+The default configuration is based on the Debian `6.18.12+deb13-arm64`
+configuration.  It builds UART, UFS, both PCIe controllers, amdgpu (without
+Radeon), CPUFreq, KVM, namespaces/binder and the common filesystems in, and
+embeds the GCN firmware.
+
+### Manual equivalent
 
 ```sh
 git clone --depth 1 --branch v6.18 \
     https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-6.18
 cd linux-6.18
-
 git am /path/to/linux-mainline-hisi-9000c/patches/*.patch
+cd ..
+mkdir -p linux-6.18/firmware/amdgpu
+for f in $(sed -n 's/^CONFIG_EXTRA_FIRMWARE="\(.*\)"$/\1/p' \
+             defconfig/charlotte_6.18_defconfig); do
+  cp -L "$FW_DIR/$f" "linux-6.18/firmware/$f"
+done
+cp defconfig/charlotte_6.18_defconfig \
+   linux-6.18/arch/arm64/configs/charlotte_defconfig
+cd linux-6.18
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- charlotte_defconfig
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image dtbs modules
 ```
 
-The series is ordered (`0001` .. `0018`) and applies cleanly on a pristine
-`v6.18`.
+## 3. Artifacts
 
-## 2. Configure
+- `Image`
+- `charlotte-9000c.dtb`
+- `System.map-6.18`
+- `config-6.18-charlotte`
+- `modules/` (`modules_install` staging; CI packs it as a tarball)
 
-```sh
-cp /path/to/linux-mainline-hisi-9000c/defconfig/charlotte_6.18_defconfig \
-   arch/arm64/configs/charlotte_defconfig
-make charlotte_defconfig
-```
-
-The fragment enables the UART console, UFS (`SCSI_UFS_CHARLOTTE`), PCIe
-(`PCIE_CHARLOTTE`), the onboard SATA (`SATA_AHCI`), amdgpu
-(`DRM_AMDGPU`, built-in), CPU frequency scaling (`CPU_FREQ` +
-`ARM_CHARLOTTE_CPUFREQ`, with the schedutil/userspace governors) and
-`USER_NS` / `SYSVIPC` / `IPC_NS` (for flatpak/docker).
-
-## 3. Build
+## 4. After boot
 
 ```sh
-make -j12 Image dtbs modules
-```
-
-Artifacts:
-
-- `arch/arm64/boot/Image`
-- `arch/arm64/boot/dts/hisilicon/charlotte-9000c.dtb`
-- modules under the build tree (`modules_install` stages them for packaging)
-
-After boot, verify the cpufreq policies with:
-
-```sh
+uname -r
 ls /sys/devices/system/cpu/cpufreq/
-cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies
+cat /sys/class/drm/card0-DVI-I-1/status
+readlink -f /sys/bus/pci/devices/0000:01:00.0/driver
 ```
 
-See [cpufreq_zh.md](cpufreq_zh.md) for the register map, OPP tables and
-governor usage.
+CPUFreq registers and governors are described in
+[cpufreq_zh.md](cpufreq_zh.md); GPU notes in
+[amdgpu_bringup_zh.md](amdgpu_bringup_zh.md).

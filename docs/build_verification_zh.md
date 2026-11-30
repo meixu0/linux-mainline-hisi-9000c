@@ -1,104 +1,81 @@
 [English](../README.md) | 中文
 
-# 构建验证记录
+# 构建与验证
 
-日期：2026-11-24
-平台：QHW-100（Kirin 9000C，8c12t / 12 个逻辑 CPU）
-编译器：aarch64 原生 `gcc (Debian 14.2.0-19) 14.2.0`
+本文说明仓库自身（`patches/` + `defconfig/` + `scripts/ci/`）如何从干净的
+上游 `v6.18` 构建出与板端一致的内核，以及 CI 会检查哪些内容。
 
-> **历史记录（2026-11-24）**：本文验证的是当时的 7 个补丁。之后补丁扩展到
-> 0001–0018，6.18 defconfig 增加了 `CONFIG_TMPFS_XATTR` /
-> `CONFIG_TMPFS_POSIX_ACL`（logind 给 DRM 设备应用会话 ACL 所需）、
-> `USER_NS` / `SYSVIPC` / `IPC_NS`（flatpak/docker）以及
-> `CPU_FREQ` + `ARM_CHARLOTTE_CPUFREQ`（CPU 调频）。
-> 重新验证时以当前 `patches/` 和 `defconfig/` 为准；下面的版本号
-> 只代表当次产物。
+## 1. 组成
 
-## 目的
+- `patches/0001`–`0021`：板级补丁系列，基线为上游 `v6.18`；
+- `defconfig/charlotte_6.18_defconfig`：完整内核配置，以 Debian
+  `6.18.12+deb13-arm64` 为基础；
+- `scripts/ci/fetch_firmware.sh`：按 `CONFIG_EXTRA_FIRMWARE` 准备固件；
+- `scripts/ci/build_kernel.sh`：克隆、打补丁、配置、编译、收集产物；
+- `.github/workflows/build-hisi-9000c-6.18.yml`：CI 入口。
 
-验证本仓库自身的内容（`patches/` + `defconfig/` + `scripts/ci/build_kernel.sh`）
-可以从**干净的 upstream v6.18** 构建出与当前板子功能相同的内核。
-
-## 步骤
+## 2. 本地复现
 
 ```sh
-# 1. 干净的上游树（脚本自动完成）
-git clone --depth 1 --branch v6.18 \
-    https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-6.18
+export FW_DIR="$PWD/firmware"
+export KERN_SRC="$PWD/linux-6.18"
+export OUT="$PWD/charlotte-out"
+export CROSS_COMPILE=aarch64-linux-gnu-   # 板端编译时省略
 
-# 2. 直接运行仓库脚本
-KERN_SRC=$PWD/linux-6.18 OUT=$PWD/out JOBS=12 \
-    bash scripts/ci/build_kernel.sh
+scripts/ci/fetch_firmware.sh
+scripts/ci/build_kernel.sh
 ```
 
-脚本执行内容：
+`fetch_firmware.sh` 优先使用 `/lib/firmware`（含 `.zst`/`.xz`），缺失文件
+从固定 commit 的 `linux-firmware` 镜像下载；`build_kernel.sh` 会检查
+配置中的每个固件文件都存在，缺一个就停止。
 
-1. `git am patches/*.patch`（当时为 0001–0007，当前为 0001–0018）
-2. 安装 `defconfig/charlotte_6.18_defconfig` 为 `arch/arm64/configs/charlotte_defconfig`
-3. `make charlotte_defconfig && make -j12 Image dtbs modules`
-4. 收集 `Image`、`charlotte-9000c.dtb`、`System.map-6.18`
+## 3. CI 流程
 
-## 结果
+工作流在 `ubuntu-24.04` 上：
 
-- 内核版本：`6.18.0-00007-g0f907a9a9106`
-- 编译错误：0
+1. 安装 `gcc-aarch64-linux-gnu`、`bison`、`flex`、`bc`、`libssl-dev`、
+   `libelf-dev`、`dtc`、`curl`、`xz-utils`、`zstd` 等依赖；
+2. 运行 `fetch_firmware.sh`；
+3. 运行 `build_kernel.sh`，从 `v6.18` 开始 `git am` 全部补丁；
+4. 校验关键配置：`amdgpu` 内建、`radeon` 未设置、UFS/EXT4 内建、
+   `KVM` / `USER_NS` / binderfs 启用、253 个固件条目齐全；
+5. 打包模块并上传 `Image`、DTB、`System.map`、内核配置和模块压缩包。
 
-### 配置一致性
+任何一步失败都会让工作流失败，因此 PR/push 能直接暴露补丁冲突、
+配置漂移或固件缺失。
 
-把新构建的 `.config` 与板子上当前可用的 6.18 配置逐行对比：
+## 4. 产物
 
-```
-$ diff <(sort current-6.18.config) <(sort new/.config)
-(无输出)
-```
+- `Image`
+- `charlotte-9000c.dtb`
+- `System.map-6.18`
+- `config-6.18-charlotte`
+- `modules-6.18.tar.gz`
 
-即 **仓库 defconfig 能 1:1 复现当前工作内核的配置**。
+## 5. 板端验收
 
-### 关键符号
+把产物安装到 6.18 测试启动项后，按下面几项确认：
 
-```
-amdgpu_init
-clt_pcie_probe
-dw_pcie_host_init
-uart_v500_early_setup
-ufshcd_charlotte_core_doorbells
-ufshcd_charlotte_core_rsr_enable
-...
-```
-
-## 过程中修掉的问题
-
-第一次用仓库构建时，补丁 0007 在真实 v6.18 上 `git am` 失败：
-
-```
-error: drivers/pci/controller/dwc/Kconfig: already exists in index
-error: drivers/pci/controller/dwc/Makefile: already exists in index
+```sh
+uname -r
+cat /proc/cmdline
+readlink -f /sys/bus/pci/devices/0000:01:00.0/driver
+ls /dev/dri /dev/kvm
+grep -E 'ext4|btrfs|xfs|f2fs|vfat|exfat|ntfs3|squashfs|iso9660|udf|overlay|fuse|erofs|nfs|cifs' /proc/filesystems
+cat /sys/devices/system/cpu/cpufreq/policy0/scaling_driver
+dmesg | grep -iE 'SError|Fatal|firmware load failed'
 ```
 
-原因：最早的 0007 是在“部分导入”的 bring-up 仓库里生成的，
-`drivers/pci/controller/dwc/{Kconfig,Makefile}` 当时是未跟踪文件，
-补丁把它们当成**新文件**整份添加。真实内核树里这两个文件已存在，因此冲突。
+预期：
 
-修复：在干净的 upstream v6.18 上重新生成了 0007（现在是正常的增量 diff，
-Kconfig +10 行、Makefile +1 行、驱动 647 行、DTS 72 行），
-整套补丁现在可以在 `v6.18` 上无冲突 `git am`。
+- `amdgpu` 绑定 `0000:01:00.0`，`radeon` 模块不存在；
+- `/dev/kvm` 存在，user/IPC/mount/PID 命名空间可用，binderfs 可挂载；
+- 常见文件系统出现在 `/proc/filesystems`；
+- 三个 cpufreq policy 的 `scaling_driver` 为 `charlotte-hv`；
+- 没有 SError、GPU fatal 或固件加载失败。
 
-## 2026-11-30 复核：用户命名空间与 CPU 调频
-
-在 `6.18.0-00007-g57305409a010-dirty #170` 上复核：
-
-- `USER_NS` / `SYSVIPC` / `IPC_NS`：`unshare -Ur true` 成功。
-- `cpufreq`：`charlotte-hv` 注册 3 个 policy：
-  - `policy0`（cpu0-3）：335–1550 MHz（13 档）
-  - `policy4`（cpu4-9）：335–2180 MHz（18 档）
-  - `policy10`（cpu10-11）：1120–2300 MHz（11 档）
-- `schedutil` 和 `userspace` 均可用；用 `scaling_setspeed` 钉频后
-  `scaling_cur_freq` 与硬件回读 `cpuinfo_cur_freq` 一致：
-  - little 1550 / 864 / 335 MHz
-  - middle 2180 / 1620 / 335 MHz
-  - big 2300 / 1850 / 1120 MHz
-- 0017（调频）与 0018（PCIe1 `ranges` 拆分）在 0016 之后按顺序
-  `git am` 无冲突，最终 DT 与运行板一致。
-- 6.18 注意点：cpufreq core 在 `policy->freq_table` 存在时会自动创建
-  `scaling_available_frequencies`，驱动 `.attr` 不要再注册同名文件，
-  否则 policy 初始化失败（注册返回 `-19`）。
+硬件细节见 [amdgpu_bringup_zh.md](amdgpu_bringup_zh.md)、
+[pcie1_ffa_bar_zh.md](pcie1_ffa_bar_zh.md)、
+[ufs_bringup_zh.md](ufs_bringup_zh.md) 和
+[cpufreq_zh.md](cpufreq_zh.md)。

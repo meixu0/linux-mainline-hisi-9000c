@@ -5,7 +5,8 @@
 - UFS 设备：HISI `THR935GFCV100HDE`（4 个 LUN）
 - 控制器：`fa500000.ufs`，compatible `hisilicon,hufs`
 
-> **现状（2026-11-26）**：UFS 已在 6.18 正常工作（HS-G4 / 2 lanes）。
+> **现状（2026-11-30）**：UFS 已在 6.18 正常工作（HS-G4 / 2 lanes），
+> parity 配置内建 `SCSI_UFSHCD` / `SCSI_UFS_CHARLOTTE`，CI 会校验。
 > 以下保留 4 核、UIC 错误、HUF S 队列到 HS-G4 的踩坑和失败记录；
 > 文中“下一步/待实施”段落都是当时的计划，不代表当前状态。
 

@@ -2,13 +2,13 @@
 
 # 6.18 网络 bring-up：USB RTL8153（r8152）
 
-日期：2026-11-24
+日期：2026-11-24（现状更新：2026-11-30）
 平台：QHW-100（Kirin 9000C，8c12t）
 
-> **现状（2026-11-26）**：USB 网卡在 5.10 和 6.18 下都能工作；6.18
-> 需要打开 `CONFIG_USB_RTL8152`。6.18 rootfs 由 systemd-networkd 通过
-> DHCP 自动接管（见第 4 节）；5.10 默认启动项网络不变。GDM/ACL
-> 问题已修复，见 amdgpu 文档。
+> **现状（2026-11-30）**：USB 网卡在 5.10 和 6.18 下都能工作；6.18
+> 的 parity 配置内建 `CONFIG_USB_RTL8152`。6.18 rootfs 由
+> systemd-networkd 通过 DHCP 自动接管（见第 4 节）；5.10 默认启动项
+> 网络不变。GDM/ACL 问题已修复，见 amdgpu 文档。
 
 ## 1. 6.18 的问题
 
@@ -21,7 +21,7 @@ $ grep CONFIG_NET .config
 ```
 
 也就是说 6.18 的 bring-up 配置里**整个网络子系统都没有编译**，自然也没有
-USB 网卡驱动。早期 initramfs 里 `ip` 命令存在，但内核没有 netdev。
+USB 网卡驱动。
 
 ## 2. 修改
 
@@ -100,3 +100,24 @@ DHCP 地址是动态的，不要写死旧的静态地址。IPv4 变化时，从
 systemd-resolved；DHCP 的 DNS/domain 在 lease 中可见，
 `/etc/resolv.conf` 仍由 rootfs 原有配置提供。若需要 DHCP DNS
 自动写入，可另行启用 resolved 或 resolvconf。
+
+## 5. USB glue：`dwc3-of-simple` compatible
+
+除了 USB 驱动和配置，板级 glue 还必须匹配 DTS 里的 USB 节点。charlotte
+的节点使用：
+
+```dts
+compatible = "hisilicon,dwc3-usb";
+```
+
+主线 `dwc3-of-simple.c` 默认不包含该字符串，因此 xHCI/dwc3 不会绑定。
+补丁 0021 在匹配表中加入：
+
+```c
+{ .compatible = "hisilicon,dwc3-usb" },
+```
+
+绑定后 `xhci-hcd` 创建 USB 总线，板载 RTL8153 由 `r8152` 驱动枚举，
+再由 systemd-networkd 按 `/etc/systemd/network/10-<usb-if>.network`
+通过 DHCP 接管。其他板子如果使用不同的 compatible，应按自己的 DTS
+调整，而不是照搬这个字符串。

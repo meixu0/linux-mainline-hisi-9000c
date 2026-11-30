@@ -23,6 +23,13 @@ include/generated/
 scripts/basic/fixdep
 scripts/mod/modpost
 
+# Build checkouts / outputs
+linux-6.18/
+out/
+charlotte-out/
+firmware/amdgpu/
+*.part
+
 # Boot images / packages
 Image
 Image.gz

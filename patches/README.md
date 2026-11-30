@@ -23,13 +23,25 @@ Baseline: upstream `v6.18`. Apply in order with `git am`.
 | 0016 | drm/amdgpu: only unpin the old FB when legacy set_base pinned it | GPU |
 | 0017 | cpufreq: charlotte: add hw_vote based CPUFreq support | cpufreq |
 | 0018 | arm64: dts: charlotte: split the PCIe1 windows like the running board | DTS |
+| 0019 | drm/amdgpu: charlotte final VRAM, GART, CSB and ring fixes | GPU |
+| 0020 | pci: dwc: charlotte fix inbound DMA windows and BAR0 relocation | PCIe |
+| 0021 | usb: dwc3: of-simple: add hisilicon,dwc3-usb compatible | USB |
 
 ## Status
 
-0001-0018 are functional.  PCIe1 (the external x1 slot) trains, enumerates
+0001-0021 are functional and are the exact series built by CI from a clean
+`v6.18` with `defconfig/charlotte_6.18_defconfig`.  That configuration follows
+Debian `6.18.12+deb13-arm64` with the board overrides: amdgpu built in,
+`CONFIG_DRM_RADEON` off, UFS / KVM / namespaces / binderfs and the common
+filesystems built in, and 253 common GCN firmware files embedded through
+`CONFIG_EXTRA_FIRMWARE`.  The resulting kernel reports
+`6.18.0-charlotte-parity`.
+
+PCIe1 (the external x1 slot) trains, enumerates
 and gives the card a 256 MiB BAR0; on this board BAR0 is relocated to bus
 `0x90000000` and the CPU reaches 56 MiB of it through the low window at
-`0xea200000`.  0009 also programs the inbound iATU windows for device DMA
+`0xea200000`.  0009 programs the inbound iATU windows for device DMA; 0020 corrects the
+4–16 GiB window constants to the values used on the running board
 (do **not** use `dma-ranges` for this board, see the doc).
 
 amdgpu brings up VBIOS, VRAM, GART, DPM and the display connectors, and
@@ -57,7 +69,15 @@ changes `scaling_cur_freq` and the hardware result readback
 Patch 0018 splits the PCIe1 windows as used on the running board: a
 1 MiB 32-bit non-prefetchable window for the registers/ROM, plus the
 56 MiB 64-bit prefetchable window at bus `0x90000000` (CPU `0xea200000`)
-for the Oland BAR0.  PCIe1 and amdgpu were validated with this split.
+for the Oland BAR0.
+
+Patch 0019 folds the remaining amdgpu bring-up fixes into the series:
+Device mappings for VRAM, skipping the write-combined aperture premap,
+volatile CSB stores, ring DMA sync, and the GART/IH/ring-test handling
+used by the working tree.  Patch 0020 fixes the inbound iATU window
+constants (4–16 GiB) and keeps the board's BAR0 relocation.  Patch 0021
+adds `hisilicon,dwc3-usb` to `dwc3-of-simple` so the onboard RTL8153 can
+bind and enumerate.
 
 
 ## Apply
@@ -69,7 +89,7 @@ git am /path/to/patches/*.patch
 ```
 
 The series has been verified with `git am` on a clean `v6.18` checkout: all
-eighteen commits replay without conflicts.
+twenty-one commits replay without conflicts.
 
 ## Notes
 

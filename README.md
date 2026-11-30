@@ -2,45 +2,79 @@ English | [中文](docs/README_zh.md)
 
 # linux-mainline-hisi-9000c
 
-Build scripts, patches, kernel configuration, DTS files and tools for bringing up mainline Linux 6.18 on the HUAWEI Kirin 9000C SBC (codename `charlotte`, board `QHW-100` / `SP1PANGUXM`).
+Build scripts, patches, kernel configuration, DTS files and tools for running
+mainline Linux 6.18 on the HUAWEI Kirin 9000C SBC (codename `charlotte`,
+board `QHW-100`).
 
-The board boots through UEFI. The stock vendor 5.10 kernel
-(`5.10.97-38-9000c`) stays the default; the 6.18 image is a separate test build.
+The board boots through UEFI.  The stock vendor 5.10 kernel
+(`5.10.97-38-9000c`) stays the default; the 6.18 image is a separate
+one-shot test entry.
 
 ## What is included
 
 ### Repository layout
 
 - `patches/`: the 6.18 kernel patch series (`git am`-able, `v6.18` baseline)
-- `defconfig/`: local kernel configuration used for the 6.18 build
+- `defconfig/`: the 6.18 kernel configuration used by the build and by CI
 - `drivers/`: local mirrors of the driver sources added/modified by the series
 - `dts/`: local mirrors of the board DTS/DTSI used by the series
 - `docs/`: bring-up notes and build guide
-- `firmware/`: firmware notes (no board firmware blob is required for 6.18)
+- `firmware/`: firmware notes (common GCN GPU sets for `CONFIG_EXTRA_FIRMWARE`)
 - `tools/`: on-device helpers (MMIO diagnostic tool)
-- `scripts/ci/`: non-interactive build script
+- `scripts/ci/`: non-interactive firmware fetch and kernel build scripts
+- `.github/workflows/`: CI that builds the same kernel from a clean `v6.18`
 
 ### Feature status
 
-| Feature                               | 5.10 vendor | 6.18 mainline                                                             |
-| ------------------------------------- | ----------- | ------------------------------------------------------------------------- |
-| 8c12t SMP boot (8 cores / 12 threads) | yes         | yes                                                                       |
-| UART console (`uart_v500`)            | yes         | yes                                                                       |
-| UFS (3 LUNs, 43 partitions)           | yes         | yes, HS-G4 / 2 lanes (~931 MB/s read)                                     |
-| PCIe0 (onboard ASM1064 SATA)          | yes         | yes, Gen3 x1 + `ahci`                                                     |
-| PCIe1 (external x1 slot)              | yes         | yes, Gen3 x1; needs FF-A `SET_MEM_UNSEC`; BAR0 at bus `0x90000000`, 56 MiB CPU window at `0xea200000` |
-| USB Ethernet (RTL8153 / `r8152`)      | yes         | yes, 1000/full, DHCP + IPv6                                               |
-| amdgpu                                | not built   | yes: X11 GNOME, Weston and GNOME Wayland; radeonsi/GLES 3.2; 4K↔1080p mode switching fixed; known issues below |
-| Display (vendor DPU/HDMI)             | yes         | not yet (vendor `dkmd` only)                                              |
-| Network in initramfs                  | n/a         | yes (`net-dhcp`)                                                          |
-| CPU frequency scaling (`cpufreq`)     | yes         | yes: 3 clusters with `charlotte-hv` (hw_vote); 335–1550 / 335–2180 / 1120–2300 MHz |
-| User/IPC namespaces (flatpak/docker)  | yes         | yes: `USER_NS`, `SYSVIPC`, `IPC_NS`                                        |
+| Feature                               | Vendor 5.10.97 | Mainline 6.18 (this repo) |
+| ------------------------------------- | -------------- | ------------------------- |
+| 8c12t SMP boot (8 cores / 12 threads) | 5.10           | 6.18                      |
+| UART console (`uart_v500`)            | 5.10           | 6.18                      |
+| UFS (HS-G4, 2 lanes)                  | 5.10           | 6.18                      |
+| PCIe0 (onboard ASM1064)               | 5.10           | 6.18                      |
+| SATA (AHCI)                           | 5.10           | 6.18                      |
+| PCIe1 (external x1 slot)              | 5.10           | 6.18                      |
+| USB 2.0 / 3.0 (dwc3 + xhci)           | 5.10           | 6.18                      |
+| USB Ethernet (RTL8153 / `r8152`)      | 5.10           | 6.18                      |
+| amdgpu (Oland dGPU on PCIe1)          | —              | 6.18                      |
+| HDMI audio (dGPU HDA)                 | —              | 6.18                      |
+| SoC display (vendor DPU/HDMI)         | 5.10           | —                         |
+| SoC GPU (Mali / `hvgr`)               | 5.10           | —                         |
+| Video decode (VDEC)                   | 5.10           | —                         |
+| Video encode (VENC)                   | 5.10           | —                         |
+| CPU frequency (`hw_vote`)             | 5.10           | 6.18                      |
+| cpuidle (WFI / cluster idle)          | 5.10           | —                         |
+| Suspend / resume (deep)               | 5.10           | —                         |
+| Thermal zones                         | 5.10           | —                         |
+| I2C                                   | 5.10           | —                         |
+| SPI                                   | 5.10           | —                         |
+| GPIO / pinctrl                        | 5.10           | —                         |
+| RTC                                   | 5.10           | —                         |
+| PMU (perf)                            | 5.10           | —                         |
+| IOMMU (SMMU)                          | 5.10           | —                         |
+| KVM (arm64 VHE)                       | 5.10           | 6.18                      |
+| Namespaces (user / IPC / mount / PID) | 5.10           | 6.18                      |
+| binder / binderfs                     | 5.10           | 6.18                      |
+| Common filesystems                    | 5.10           | 6.18                      |
+
+`5.10` = vendor kernel `5.10.97-38-9000c`; `6.18` = upstream v6.18 plus this
+repository's patch series (upstream v6.18 alone has no board support);
+`—` = no driver or not implemented.  The vendor kernel exposes `/dev/binder`
+but not binderfs; 6.18 uses binderfs.  The vendor kernel has no
+`radeon`/`amdgpu`, so the external card only enumerates on PCIe1 there.
+
+The default 6.18 configuration (`defconfig/charlotte_6.18_defconfig`) follows
+the Debian `6.18.12+deb13-arm64` configuration with the board changes below.
+It keeps the Debian device and filesystem coverage, but drops `DEBUG_INFO` /
+BTF, Rust drivers and module compression to keep the build small and fast.
+`CONFIG_DRM_RADEON` is not set, so `radeon.ko` is not built; SI/CIK ASICs are
+handled by `amdgpu` (`CONFIG_DRM_AMDGPU_SI` / `_CIK`).  `CONFIG_DRM_AMD_DC`
+is off because the Oland board uses the legacy DCE path.
 
 CPUFreq goes through the vendor hw_vote block because the SoC has no
 mainline clock provider; `charlotte-hv` exposes three policies (little,
-middle, big).  `USER_NS` + `SYSVIPC` + `IPC_NS` let flatpak and docker
-create user and IPC namespaces.  See [中文](docs/cpufreq_zh.md) for the
-register map, OPP tables and verification.
+middle, big).  See [中文](docs/cpufreq_zh.md) for the register map, OPP
+tables and verification.
 
 ### Patch sources
 
@@ -49,7 +83,11 @@ All patches are local work for this board, derived from:
 - the live vendor device tree (`dtc -I fs -O dts /proc/device-tree`), and
 - the HUAWEI phone kernel source drop (`HBN-AL00,HBN-AL10,HBN-AL80`), in
   particular `platform_source/basicplatform/drivers/{pci,clk,gpio}` and
-  `drivers/video/fbdev/dkmd`.
+  `drivers/video/fbdev/dkmd`;
+- [`mariobalanica/arm-pcie-gpu-patches`](https://github.com/mariobalanica/arm-pcie-gpu-patches):
+  the arm64 external-GPU patch set.  The three root causes on PCIe1 (device
+  mappings for MMIO, an alignment fix, and write-combined GTT memory) map to
+  its 0001/0002/0003; see [PCIe1 notes](docs/pcie1_ffa_bar_zh.md).
 
 `hi3660`/`hi3670` code is deliberately **not** used as a reference: the
 Kirin 9000C UFS/PCIe/clock blocks are different.
@@ -72,69 +110,66 @@ Kirin 9000C UFS/PCIe/clock blocks are different.
 - `0016`: only unpin the old FB when legacy set_base pinned it
 - `0017`: add the `charlotte-hv` CPUFreq driver and hw_vote/OPP tables
 - `0018`: split the PCIe1 windows to match the running board
+- `0019`: fold the final amdgpu VRAM/GART/CSB/ring fixes
+- `0020`: fix the PCIe1 inbound iATU windows and BAR0 relocation
+- `0021`: add `hisilicon,dwc3-usb` to `dwc3-of-simple`
+
+### GPU firmware
+
+`CONFIG_EXTRA_FIRMWARE` embeds 253 `amdgpu/<codename>_*.bin` files (about
+17 MiB) covering the common GCN sets: SI (`tahiti`, `pitcairn`, `verde`,
+`hainan`), CIK (`bonaire`, `hawaii`, `kaveri`, `kabini`, `mullins`), VI
+(`tonga`, `fiji`, `topaz`, `carrizo`, `stoney`), Polaris and Vega, plus
+Oland.  `scripts/ci/fetch_firmware.sh` collects exactly the configured list
+from `/lib/firmware` or from pinned `linux-firmware` mirrors, so a clean
+checkout can build the same image.  See [firmware/README.md](firmware/README.md).
 
 ### Known issues / current work
 
-- GDM greeter works after disabling the board-specific SoC display
-  compatibility library injection for the greeter. That injection comes
-  from a PAM environment file and conflicts with the AMD dGPU's
-  EGL/GBM; with it disabled the greeter obtains a high-priority EGL
-  context and starts Wayland. The user session is unaffected. The
-  earlier scanout BO `pin failed` was a shadow-buffer symptom of the
-  EGL failure; no kernel pin change is needed for that path. Patch
-  0016 only fixes the old-FB unpin boundary. Details:
-  [中文](docs/scanout_bo_pin_zh.md).
-- 4K↔1080p mode switching is fixed by patch 0015 (restore the DCE
-  vblank/pageflip IRQ masks after a modeset). Verified under GNOME
-  Wayland (six switches under load) and X11. The session-start
-  `ttm_bo_unpin` warning is fixed by patch 0016: the legacy set_base
-  path now unpins the old FB only when it holds a pin. The startup
-  `pin failed` messages were traced to the 4K fbcon BO's contiguous
-  VRAM pin failure; disabling DRM fbdev
-  (`drm_kms_helper.fbdev_emulation=0`) removes them while the
-  compositor keeps 4K (the boot display console is lost, serial
-  remains). The X11-client-exit `ttm_bo_release` warning was not
-  reproduced in recent tests and remains an X11/DDX observation.
-- GNOME session startup can take 1–2 minutes because UPower/colord/IBus
-  D-Bus activations time out; Wayland clients started too early may
-  block on frame callbacks.
-- Weston with vsync is half the monitor refresh (33 FPS at 1080p60,
-  17 FPS at 4K30); with `vblank_mode=0` it reaches ~148 FPS / 115 FPS.
-  This is a presentation-path issue (legacy non-atomic DRM), not GPU
-  rendering capacity.
-- GPU DPM works: `low` = 300/300 MHz, `high` = 825/1000 MHz, and
-  `auto` ramps to 825/1000 within ~1 s under load and falls back to
-  300/300 within ~10 s with GDM stopped. `amdgpu_pm_info` values are
-  in 10 kHz units (30000 = 300 MHz). The desktop can stay at
-  825/1000 because of compositor/WebKit background activity.
-- TODO: exercise Xwayland under GNOME Wayland (X11 apps, DRI3, input,
-  HiDPI scaling).
+- The 56 MiB aperture, BAR0 relocation and GTT policy are tuned for the
+  Oland card on this board.  Other GCN cards still need their own PCIe
+  window, BAR and power adaptation; see
+  [amdgpu notes](docs/amdgpu_bringup_zh.md).
+- `CONFIG_DRM_AMD_DC` is off for the legacy Oland path.  Polaris/Vega cards
+  generally need DC (and `AMD_DC_FP`) re-enabled for display.
+- DRM fbdev emulation is disabled in the test entry
+  (`drm_kms_helper.fbdev_emulation=0`): the 4K fbcon BO cannot be pinned
+  inside the 56 MiB window.  The compositor still runs at 4K; the boot
+  display console is absent and the serial console is used instead.
+- GDM works after removing the board-specific SoC display compatibility
+  library injected into the greeter's PAM environment; that library
+  conflicts with the AMD dGPU EGL/GBM.  The user session is unaffected.
+- Weston with vsync runs at half the monitor refresh on this legacy
+  non-atomic path; `vblank_mode=0` removes the limit.
+- GPU DPM works: `low` = 300/300 MHz, `high` = 825/1000 MHz, `auto` ramps
+  under load.  `amdgpu_pm_info` reports 10 kHz units.
 
 ### Tools
 
 - `tools/charlotte-diag.c`: freestanding aarch64 MMIO dump tool (`dump`, `blocks`,
   `ranges`, `find`, `fill`, `fbbars`, `fbinfo`)
-- `tools/initramfs-console-init.sh`: initramfs init with a respawning shell
-- `tools/initramfs-diag-init.sh`: early framebuffer/MMIO diagnostic init
 
 ## Getting started
 
 - Build guide (Ubuntu/Debian on the board): [English](docs/build_guide_ubuntu_en.md) | [中文](docs/build_guide_ubuntu_zh.md)
 - UFS bring-up notes: [中文](docs/ufs_bringup_zh.md)
-- PCIe / amdgpu notes: [中文](docs/pci_amdgpu_zh.md)
+- PCIe1 / FF-A / BAR window notes: [中文](docs/pcie1_ffa_bar_zh.md)
+- amdgpu and Oland display notes: [中文](docs/amdgpu_bringup_zh.md)
+- scanout BO pin analysis: [中文](docs/scanout_bo_pin_zh.md)
 - CPU frequency scaling (hw_vote / OPP / governors): [中文](docs/cpufreq_zh.md)
-- amdgpu bring-up and desktop evidence: [中文](docs/amdgpu_bringup_zh.md)
-- scanout BO pin analysis (greeter PAM / 4K fbcon / 0016): [中文](docs/scanout_bo_pin_zh.md)
 - USB Ethernet / network notes: [中文](docs/net_bringup_zh.md)
-- Display bring-up plan: [中文](docs/display_bringup_zh.md)
-- Full bring-up report: [中文](docs/bringup_report_zh.md)
 
-## Build verification
+## Build and CI
 
-The patch series and `defconfig/charlotte_6.18_defconfig` build cleanly on a
-fresh upstream `v6.18` checkout.  The historical verification, the configuration
-consistency check and the `git am` conflict pitfall are recorded in
-[中文](docs/build_verification_zh.md).
+`scripts/ci/fetch_firmware.sh` populates the configured firmware list and
+`scripts/ci/build_kernel.sh` applies `patches/*.patch` to a clean `v6.18`,
+installs `defconfig/charlotte_6.18_defconfig`, builds
+`Image`/`dtbs`/`modules` and collects the artifacts.
+
+The GitHub Actions workflow `build-hisi-9000c-6.18` runs the same two scripts
+on `ubuntu-24.04` with `gcc-aarch64-linux-gnu`, and uploads the `Image`, DTB,
+`System.map`, kernel config and a modules tarball.  See
+[中文](docs/build_verification_zh.md) for the checks and local reproduction.
 
 ## Safety notes
 
@@ -146,3 +181,6 @@ consistency check and the `git am` conflict pitfall are recorded in
 - HUAWEI phone kernel source drop (`HBN-AL00,HBN-AL10,HBN-AL80`): vendor UFS,
   kport PCIe, extreme CRG and dkmd display implementations
 - Live vendor device tree of the board (QHW-100)
+- [`mariobalanica/arm-pcie-gpu-patches`](https://github.com/mariobalanica/arm-pcie-gpu-patches):
+  arm64 PCIe GPU bring-up reference
+- `linux-firmware` for the embedded `amdgpu/<codename>_*.bin` sets

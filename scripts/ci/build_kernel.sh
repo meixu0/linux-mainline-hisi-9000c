@@ -37,6 +37,19 @@ else
   echo "==> patches already applied"
 fi
 
+echo "==> staging firmware from ${FW_DIR:-/lib/firmware}"
+mkdir -p firmware/amdgpu
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  src="${FW_DIR:-/lib/firmware}/$entry"
+  if [ ! -f "$src" ]; then
+    echo "ERROR: missing $src (run scripts/ci/fetch_firmware.sh first)" >&2
+    exit 1
+  fi
+  cp -Lf "$src" "firmware/$entry"
+done < <(sed -n 's/^CONFIG_EXTRA_FIRMWARE="\(.*\)"$/\1/p' \
+           "$REPO_DIR/defconfig/charlotte_6.18_defconfig" | tr ' ' '\n')
+
 echo "==> configuring"
 mkdir -p arch/arm64/configs
 cp "$REPO_DIR/defconfig/charlotte_6.18_defconfig" arch/arm64/configs/charlotte_defconfig
@@ -49,6 +62,7 @@ echo "==> collecting artifacts into $OUT"
 cp arch/arm64/boot/Image "$OUT/Image"
 cp arch/arm64/boot/dts/hisilicon/charlotte-9000c.dtb "$OUT/charlotte-9000c.dtb"
 cp System.map "$OUT/System.map-6.18"
+cp .config "$OUT/config-6.18-charlotte"
 make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
      INSTALL_MOD_PATH="$OUT/modules" modules_install
 

@@ -1,61 +1,95 @@
 [English](build_guide_ubuntu_en.md) | 中文
 
-# 构建指南（板端 Ubuntu/Debian）
+# 构建指南（Ubuntu/Debian 或交叉编译）
 
-下面的命令都在**板子本机**执行（aarch64 原生编译，8c12t / 12 个逻辑 CPU）。在交叉编译主机上
-构建也可以，只需要改 `make` 的调用方式。
+下面的命令都在仓库根目录执行。板端原生编译（aarch64，8c12t / 12 个逻辑
+CPU）和 x86_64 主机交叉编译都可以，区别只是 `CROSS_COMPILE`。
 
 ## 0. 依赖
 
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential bison flex bc libssl-dev libelf-dev \
-    device-tree-compiler cpio kmod git
+    libncurses-dev device-tree-compiler cpio kmod git curl xz-utils zstd
+# 交叉编译时再加：
+sudo apt-get install -y gcc-aarch64-linux-gnu
 ```
 
-## 1. 获取内核并应用补丁
+## 1. 准备 GPU 固件
+
+6.18 配置通过 `CONFIG_EXTRA_FIRMWARE` 内嵌常见 GCN 固件，所以构建前
+配置列出的每个文件都必须已经放进内核树：
+
+```sh
+export FW_DIR="$PWD/firmware"
+scripts/ci/fetch_firmware.sh
+```
+
+脚本从 `defconfig/charlotte_6.18_defconfig` 读取
+`CONFIG_EXTRA_FIRMWARE`（253 个 `amdgpu/<codename>_*.bin`），依次从
+`/lib/firmware`（含 `.zst`/`.xz` 变体）或固定的 `linux-firmware` 镜像
+获取。需要换本地固件目录时设置 `FW_SRC`。
+
+## 2. 构建
+
+```sh
+export FW_DIR="$PWD/firmware"
+export KERN_SRC="$PWD/linux-6.18"
+export OUT="$PWD/charlotte-out"
+export CROSS_COMPILE=aarch64-linux-gnu-   # 板端编译时省略
+scripts/ci/build_kernel.sh
+```
+
+脚本执行：
+
+1. `KERN_SRC` 不存在时浅克隆上游 `v6.18`（`KERNEL_TAG`）；
+2. 用 `git am` 应用 `patches/*.patch`（`0001` .. `0021`）；
+3. 把配置中的固件复制到内核树 `firmware/amdgpu/`；
+4. 安装 `defconfig/charlotte_6.18_defconfig` 为 `charlotte_defconfig`，
+   执行 `make charlotte_defconfig`；
+5. 构建 `Image`、`dtbs`、`modules`；
+6. 把产物收集到 `OUT`。
+
+默认配置以 Debian `6.18.12+deb13-arm64` 配置为基础，内建 UART、UFS、
+两个 PCIe 控制器、amdgpu（不含 Radeon）、CPUFreq、KVM、命名空间/binder
+和常见文件系统，并内嵌 GCN 固件。
+
+### 等价的手工步骤
 
 ```sh
 git clone --depth 1 --branch v6.18 \
     https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-6.18
 cd linux-6.18
-
 git am /path/to/linux-mainline-hisi-9000c/patches/*.patch
+cd ..
+mkdir -p linux-6.18/firmware/amdgpu
+for f in $(sed -n 's/^CONFIG_EXTRA_FIRMWARE="\(.*\)"$/\1/p' \
+             defconfig/charlotte_6.18_defconfig); do
+  cp -L "$FW_DIR/$f" "linux-6.18/firmware/$f"
+done
+cp defconfig/charlotte_6.18_defconfig \
+   linux-6.18/arch/arm64/configs/charlotte_defconfig
+cd linux-6.18
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- charlotte_defconfig
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image dtbs modules
 ```
 
-补丁按 `0001` .. `0018` 顺序排列，可在干净的 `v6.18` 上直接应用。
+## 3. 产物
 
-## 2. 配置
+- `Image`
+- `charlotte-9000c.dtb`
+- `System.map-6.18`
+- `config-6.18-charlotte`
+- `modules/`（`modules_install` 输出；CI 会打包成压缩包）
 
-```sh
-cp /path/to/linux-mainline-hisi-9000c/defconfig/charlotte_6.18_defconfig \
-   arch/arm64/configs/charlotte_defconfig
-make charlotte_defconfig
-```
-
-该配置片段启用了串口控制台、UFS（`SCSI_UFS_CHARLOTTE`）、PCIe
-（`PCIE_CHARLOTTE`）、板载 SATA（`SATA_AHCI`）、amdgpu
-（`DRM_AMDGPU`，内置）、CPU 调频（`CPU_FREQ` +
-`ARM_CHARLOTTE_CPUFREQ`，含 schedutil/userspace governor）以及
-`USER_NS` / `SYSVIPC` / `IPC_NS`（flatpak/docker 所需）。
-
-## 3. 编译
+## 4. 启动后检查
 
 ```sh
-make -j12 Image dtbs modules
-```
-
-产物：
-
-- `arch/arm64/boot/Image`
-- `arch/arm64/boot/dts/hisilicon/charlotte-9000c.dtb`
-- 模块位于构建目录（`modules_install` 用于打包/安装）
-
-启动后可用下面的命令确认调频：
-
-```sh
+uname -r
 ls /sys/devices/system/cpu/cpufreq/
-cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies
+cat /sys/class/drm/card0-DVI-I-1/status
+readlink -f /sys/bus/pci/devices/0000:01:00.0/driver
 ```
 
-寄存器、OPP 表和 governor 用法见 [cpufreq_zh.md](cpufreq_zh.md)。
+调频寄存器和 governor 见 [cpufreq_zh.md](cpufreq_zh.md)；GPU 见
+[amdgpu_bringup_zh.md](amdgpu_bringup_zh.md)。

@@ -1,10 +1,13 @@
-# PCIe1 / FF-A / BAR 窗口与 AMD Oland 显卡打通（2026-11-25）
+# PCIe1 / FF-A / BAR 窗口与 AMD Oland 显卡打通
 
 本文记录 6.18 上把 **PCIe1（外部 x1 插槽）** 上的 AMD Oland 显卡完整
 打通的过程与结论。PCIe0（板载 ASM1064）此前已可用，不在本文范围内。
 
-状态：**已完成**。radeon 下 PCIe 枚举、VRAM 访问、GART、5 个 ring、
-IB 测试、显示输出全部通过，屏幕上可读到正常的内核日志文字。
+状态：**已完成**。早期先在 radeon 上验证 PCIe 枚举、VRAM 访问、GART、
+5 个 ring、IB 测试和显示输出；随后迁移到 `amdgpu`（本仓库最终方案，
+不再构建 `radeon`），X11 GNOME、Weston 和 GNOME Wayland 均可用。
+下文保留 radeon 阶段的记录作为历史，最终状态以
+[`amdgpu_bringup_zh.md`](amdgpu_bringup_zh.md) 为准。
 
 ## 0. 结论摘要
 
@@ -16,9 +19,9 @@ IB 测试、显示输出全部通过，屏幕上可读到正常的内核日志�
 | VRAM 的 CPU 映射属性 | 必须 Device（`ttm_uncached`），不能 Normal-NC |
 | GTT（系统内存）的一致性 | 必须非缓存（`ttm_write_combined`），不能 cached |
 | CPU→VRAM 是否真实落地 | 是，BAR 与 GPU 引擎看到同一份 VRAM |
-| radeon 命令提交 | 5 个 ring + 5 个 IB 测试全部通过 |
-| 显示 | 1080p 帧缓冲输出正常，屏幕文字可读 |
-| amdgpu | 已迁移：X11 桌面和 Weston Wayland 可用；GNOME Wayland 待 ACL 修复 |
+| radeon 命令提交（历史） | 5 个 ring + 5 个 IB 测试全部通过 |
+| 显示（历史） | 1080p 帧缓冲输出正常，屏幕文字可读 |
+| amdgpu（最终） | 已接管显卡：X11 GNOME、Weston、GNOME Wayland 均可用；`radeon` 不构建 |
 
 ## 1. PCIe1 的放行：FF-A 直连安全分区
 
@@ -303,8 +306,8 @@ VRAM 的帧缓冲内容。
 1. **amdgpu 已迁移并可用**：X11 GNOME、Weston 和 GNOME Wayland 均已
    跑通（radeonsi/GLES 3.2）；ACL/XATTR 配置已补齐，GDM greeter 的
    板级 PAM 显示兼容库注入已禁用。
-2. **诊断打印**：仓库补丁已清理掉大部分 `DIAG618` 打印；板上工作树
-   仍保留少量定位输出，正式镜像前应移除。
+2. **诊断打印**：仓库补丁只保留 `dev_dbg`，CI 从干净的 `v6.18`
+   应用补丁，不再包含板端临时 `DIAG618` 输出。
 3. **桌面栈**：X11、Weston 和 GNOME Wayland 已验证；4K↔1080p
    切换由补丁 0015 修复，启动 `ttm_bo_unpin` 告警由 0016 修复。
    启动期 `pin failed` 已定位为 4K fbcon 的连续 VRAM 分配失败，
@@ -480,7 +483,7 @@ CPU 直接访问 VRAM 的机会。
    `res->bus.caching == ttm_write_combined`。
 4. **系统内存一致性**：`amdgpu_ttm_tt_create()` 里把 `ttm_cached`
    改为 `ttm_write_combined`（GPU 非嗅探读，缓存映射会读到旧数据）。
-5. **构建与验证**：先只替换驱动内核进 initramfs，确认
+5. **构建与验证**：先用新内核启动，确认
    `ring gfx/compute/dma1/dma2 test succeeded`，再做渲染验证。
 
 ### 11.4 amdgpu 迁移中的实测排除（2026-11-26）
@@ -599,6 +602,14 @@ CP_ME_CNTL=0x0   CP_RB0_CNTL=0x90b   CP_RB0_BASE=0xff006190
 与 radeon 通过时一致。早期判断是“CP 执行了 SET_CONFIG_REG 但没有落到
 目标寄存器”；后续修正 ring test dump 的 dword 索引并恢复 GMC/GART 后，
 amdgpu 初始化返回 0，X11/Weston 均可用。本节保留为定位过程记录。
+
+### 11.8.1 正式补丁 0019/0020
+
+`0019` 把 amdgpu 的最终 VRAM/GART/CSB/ring 修复正式化；`0020` 修正
+`0009` 里的 inbound iATU 窗口常量。`0009` 把 4–16 GiB 写成了
+64–196 GiB，GPU 的 GART/ring DMA 落在 4–16 GiB 时会失败；`0020` 改用
+工作树验证过的 `0x100000000`/`0x200000000`/`0x300000000`，并保留
+BAR0 relocation。`0021` 另外处理 USB glue，不改变 PCIe1 窗口。
 
 ### 11.9 剩余风险
 

@@ -6,50 +6,59 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: build-6.18-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     steps:
-      - name: Checkout buildbot repo
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          path: buildbot
 
-      - name: Install cross toolchain and build deps
+      - name: Install cross toolchain and build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential bison flex bc libssl-dev libelf-dev \
-            device-tree-compiler cpio kmod git \
+            build-essential bison flex bc libssl-dev libelf-dev libncurses-dev \
+            device-tree-compiler cpio kmod git curl xz-utils zstd \
             gcc-aarch64-linux-gnu
 
-      - name: Fetch v6.18 and apply the series
-        run: |
-          git clone --depth 1 --branch v6.18 \
-            https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-6.18
-          cd linux-6.18
-          git config user.name "hisi-9000c buildbot"
-          git config user.email "buildbot@localhost"
-          git am "$GITHUB_WORKSPACE"/buildbot/patches/*.patch
-          mkdir -p arch/arm64/configs
-          cp "$GITHUB_WORKSPACE"/buildbot/defconfig/charlotte_6.18_defconfig \
-             arch/arm64/configs/charlotte_defconfig
+      - name: Fetch GCN firmware
+        env:
+          FW_DIR: ${{ runner.temp }}/firmware
+        run: scripts/ci/fetch_firmware.sh
 
       - name: Build Image, DTB and modules
-        run: |
-          cd linux-6.18
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- charlotte_defconfig
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" \
-               Image dtbs modules
+        env:
+          FW_DIR: ${{ runner.temp }}/firmware
+          KERN_SRC: ${{ github.workspace }}/linux-6.18
+          OUT: ${{ github.workspace }}/out
+          CROSS_COMPILE: aarch64-linux-gnu-
+        run: scripts/ci/build_kernel.sh
 
-      - name: Collect artifacts
+      - name: Verify key configuration
         run: |
-          mkdir -p out
-          cp linux-6.18/arch/arm64/boot/Image out/
-          cp linux-6.18/arch/arm64/boot/dts/hisilicon/charlotte-9000c.dtb out/
-          cp linux-6.18/System.map out/System.map-6.18
-          (cd linux-6.18 && make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-              INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/modules" modules_install)
+          cfg=linux-6.18/.config
+          grep -q '^CONFIG_DRM_AMDGPU=y$' "$cfg"
+          grep -q '^# CONFIG_DRM_RADEON is not set$' "$cfg"
+          grep -q '^CONFIG_SCSI_UFSHCD=y$' "$cfg"
+          grep -q '^CONFIG_SCSI_UFS_CHARLOTTE=y$' "$cfg"
+          grep -q '^CONFIG_EXT4_FS=y$' "$cfg"
+          grep -q '^CONFIG_KVM=y$' "$cfg"
+          grep -q '^CONFIG_USER_NS=y$' "$cfg"
+          grep -q '^CONFIG_ANDROID_BINDERFS=y$' "$cfg"
+          test "$(grep -o 'amdgpu/[^ ]*\.bin' "$cfg" | wc -l)" -eq 253
+          test "$(find linux-6.18/firmware/amdgpu -name '*.bin' | wc -l)" -eq 253
+          echo "configuration checks passed"
+
+      - name: Package modules
+        run: |
+          tar -C out -czf out/modules-6.18.tar.gz modules
+          rm -rf out/modules
+          ls -lh out
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -57,3 +66,4 @@ jobs:
           name: hisi-9000c-6.18
           path: out/
           if-no-files-found: error
+          retention-days: 14

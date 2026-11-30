@@ -12,8 +12,7 @@ filenames, configuration or contents are deliberately not recorded here; no
 vendor kernel binary (image, modules, headers) is stored in this tree.
 
 What the reference was used for, and what came out of it, is summarised in
-`docs/pci_amdgpu_zh.md` and `docs/pcie1_ffa_bar_zh.md`: the vendor PCIe stack
-reaches the secure world through an FF-A secure partition rather than a
-platform SMC, and the vendor `power_misc` driver enables the PMIC rails
-`pcieSwitch` (LDO16, 2.5 V) and `pcie2sata` (LDO41, 1.1 V), which the 6.18
-kernel currently does not.
+`docs/pcie1_ffa_bar_zh.md`: the vendor PCIe stack reaches the secure world
+through an FF-A secure partition rather than a platform SMC, and the vendor
+`power_misc` driver enables the PMIC rails `pcieSwitch` (LDO16, 2.5 V) and
+`pcie2sata` (LDO41, 1.1 V), which the 6.18 kernel currently does not.

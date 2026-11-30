@@ -1,0 +1,985 @@
+From bc4346cd50285eb5a8e13a863b17e57e975e0dce Mon Sep 17 00:00:00 2001
+From: hisi-9000c formal <buildbot@localhost>
+Date: Mon, 30 Nov 2026 02:29:13 +0800
+Subject: [PATCH 1/2] drm/amdgpu: charlotte final VRAM, GART, CSB and ring
+ fixes
+
+Fold the remaining local bring-up changes from the working charlotte tree into a formal patch: force Device mappings for VRAM, skip the write-combined aperture on this board, make CSB writes volatile, synchronize ring BOs for device DMA, and keep the GART/IH diagnostics and ring-test handling that the working kernel used.
+---
+ drivers/gpu/drm/amd/amdgpu/amdgpu_device.c   |  11 +-
+ drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c     |   8 +
+ drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c      |  15 +-
+ drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c      |  24 +-
+ drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c      |   4 +-
+ drivers/gpu/drm/amd/amdgpu/amdgpu_object.c   |  17 ++
+ drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c     |   8 +
+ drivers/gpu/drm/amd/amdgpu/amdgpu_rlc.c      |   4 +
+ drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c      |  31 ++-
+ drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c |   7 +
+ drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c        | 243 ++++++++++++++++++-
+ drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c        | 111 +++++++++
+ drivers/gpu/drm/amd/amdgpu/si_ih.c           |  14 ++
+ 13 files changed, 469 insertions(+), 28 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+index 7b3f041c5..0010877ed 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -2949,6 +2949,7 @@ static int amdgpu_device_ip_hw_init_phase1(struct amdgpu_device *adev)
+ 		if (adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_COMMON ||
+ 		    (amdgpu_sriov_vf(adev) && (adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_PSP)) ||
+ 		    adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_IH) {
++			dev_info(adev->dev, "DIAGAMD IP hw i=%d\n", i);
+ 			r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
+ 			if (r) {
+ 				dev_err(adev->dev,
+@@ -3016,7 +3017,8 @@ static int amdgpu_device_fw_loading(struct amdgpu_device *adev)
+ 				if (r)
+ 					return r;
+ 			} else {
+-				r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
++				dev_info(adev->dev, "DIAGAMD IP hw i=%d\n", i);
++			r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
+ 				if (r) {
+ 					dev_err(adev->dev,
+ 						"hw_init of IP block <%s> failed %d\n",
+@@ -3129,6 +3131,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
+ 		if (!adev->ip_blocks[i].status.valid)
+ 			continue;
+ 		if (adev->ip_blocks[i].version->funcs->sw_init) {
++			dev_info(adev->dev, "DIAGAMD IP sw i=%d\n", i);
+ 			r = adev->ip_blocks[i].version->funcs->sw_init(&adev->ip_blocks[i]);
+ 			if (r) {
+ 				dev_err(adev->dev,
+@@ -3146,6 +3149,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
+ 
+ 		if (adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_COMMON) {
+ 			/* need to do common hw init early so everything is set up for gmc */
++			dev_info(adev->dev, "DIAGAMD IP hw i=%d\n", i);
+ 			r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
+ 			if (r) {
+ 				dev_err(adev->dev, "hw_init %d failed %d\n", i,
+@@ -3166,6 +3170,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
+ 					r);
+ 				goto init_failed;
+ 			}
++			dev_info(adev->dev, "DIAGAMD IP hw i=%d\n", i);
+ 			r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
+ 			if (r) {
+ 				dev_err(adev->dev, "hw_init %d failed %d\n", i,
+@@ -4415,6 +4420,8 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
+ int amdgpu_device_init(struct amdgpu_device *adev,
+ 		       uint32_t flags)
+ {
++	dev_info(adev->dev, "DIAGAMD STAGE init entry\n");
++
+ 	struct pci_dev *pdev = adev->pdev;
+ 	int r, i;
+ 	bool px = false;
+@@ -4622,6 +4629,7 @@ int amdgpu_device_init(struct amdgpu_device *adev,
+ 	amdgpu_set_init_level(adev, AMDGPU_INIT_LEVEL_DEFAULT);
+ 	/* early init functions */
+ 	r = amdgpu_device_ip_early_init(adev);
++	dev_info(adev->dev, "DIAGAMD STAGE after-early-init r=%d\n", r);
+ 	if (r)
+ 		return r;
+ 
+@@ -4770,6 +4778,7 @@ int amdgpu_device_init(struct amdgpu_device *adev,
+ 	drm_mode_config_init(adev_to_drm(adev));
+ 
+ 	r = amdgpu_device_ip_init(adev);
++	dev_info(adev->dev, "DIAGAMD STAGE after-ip-init r=%d\n", r);
+ 	if (r) {
+ 		dev_err(adev->dev, "amdgpu_device_ip_init failed\n");
+ 		amdgpu_vf_error_put(adev, AMDGIM_ERROR_VF_AMDGPU_INIT_FAIL, 0, 0);
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
+index b2033f835..98b801b56 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
+@@ -357,6 +357,14 @@ void amdgpu_gart_map(struct amdgpu_device *adev, uint64_t offset,
+ 	if (!drm_dev_enter(adev_to_drm(adev), &idx))
+ 		return;
+ 
++	if (pages <= 4)
++		dev_info(adev->dev,
++			 "GART map: off=%#llx pages=%d dma0=%#llx dma1=%#llx flags=%#llx dst=%px\n",
++			 (unsigned long long)offset, pages,
++			 (unsigned long long)dma_addr[0],
++			 pages > 1 ? (unsigned long long)dma_addr[1] : 0ULL,
++			 (unsigned long long)flags, dst);
++
+ 	t = offset / AMDGPU_GPU_PAGE_SIZE;
+ 
+ 	for (i = 0; i < pages; i++) {
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c
+index d295c15f0..b721f249d 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c
+@@ -168,6 +168,8 @@ static int amdgpu_gem_bo_move_to_gtt_locked(struct amdgpu_device *adev,
+ 					     struct amdgpu_bo *bo)
+ {
+ 	struct ttm_operation_ctx ctx = { false, false };
++	u64 start;
++	int r;
+ 
+ 	if (!bo->tbo.resource || bo->tbo.resource->mem_type != TTM_PL_VRAM)
+ 		return 0;
+@@ -180,8 +182,19 @@ static int amdgpu_gem_bo_move_to_gtt_locked(struct amdgpu_device *adev,
+ 		return -EBUSY;
+ 	}
+ 
++	start = bo->tbo.resource->start << PAGE_SHIFT;
++	dev_info_ratelimited(adev->dev,
++		"mmap/fault: moving VRAM BO to GTT (%s): start=0x%llx size=0x%llx visible=0x%llx\n",
++		current->comm, start, (u64)bo->tbo.base.size,
++		(u64)adev->gmc.visible_vram_size);
++
+ 	amdgpu_bo_placement_from_domain(bo, AMDGPU_GEM_DOMAIN_GTT);
+-	return ttm_bo_validate(&bo->tbo, &bo->placement, &ctx);
++	r = ttm_bo_validate(&bo->tbo, &bo->placement, &ctx);
++	if (r)
++		dev_warn_ratelimited(adev->dev,
++			"mmap/fault: VRAM BO -> GTT failed (%s): %d\n",
++			current->comm, r);
++	return r;
+ }
+ 
+ static vm_fault_t amdgpu_gem_fault(struct vm_fault *vmf)
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
+index ebe2b4c68..794b999f4 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
+@@ -2289,12 +2289,12 @@ u32 amdgpu_gfx_csb_preamble_start(u32 *buffer)
+ {
+ 	u32 count = 0;
+ 
+-	buffer[count++] = cpu_to_le32(PACKET3(PACKET3_PREAMBLE_CNTL, 0));
+-	buffer[count++] = cpu_to_le32(PACKET3_PREAMBLE_BEGIN_CLEAR_STATE);
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3(PACKET3_PREAMBLE_CNTL, 0));
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3_PREAMBLE_BEGIN_CLEAR_STATE);
+ 
+-	buffer[count++] = cpu_to_le32(PACKET3(PACKET3_CONTEXT_CONTROL, 1));
+-	buffer[count++] = cpu_to_le32(0x80000000);
+-	buffer[count++] = cpu_to_le32(0x80000000);
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3(PACKET3_CONTEXT_CONTROL, 1));
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(0x80000000);
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(0x80000000);
+ 
+ 	return count;
+ }
+@@ -2318,11 +2318,11 @@ u32 amdgpu_gfx_csb_data_parser(struct amdgpu_device *adev, u32 *buffer, u32 coun
+ 	for (sect = adev->gfx.rlc.cs_data; sect->section != NULL; ++sect) {
+ 		for (ext = sect->section; ext->extent != NULL; ++ext) {
+ 			if (sect->id == SECT_CONTEXT) {
+-				buffer[count++] = cpu_to_le32(PACKET3(PACKET3_SET_CONTEXT_REG, ext->reg_count));
+-				buffer[count++] = cpu_to_le32(ext->reg_index - PACKET3_SET_CONTEXT_REG_START);
++				((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3(PACKET3_SET_CONTEXT_REG, ext->reg_count));
++				((volatile u32 *)buffer)[count++] = cpu_to_le32(ext->reg_index - PACKET3_SET_CONTEXT_REG_START);
+ 
+ 				for (i = 0; i < ext->reg_count; i++)
+-					buffer[count++] = cpu_to_le32(ext->extent[i]);
++					((volatile u32 *)buffer)[count++] = cpu_to_le32(ext->extent[i]);
+ 			}
+ 		}
+ 	}
+@@ -2338,11 +2338,11 @@ u32 amdgpu_gfx_csb_data_parser(struct amdgpu_device *adev, u32 *buffer, u32 coun
+  */
+ void amdgpu_gfx_csb_preamble_end(u32 *buffer, u32 count)
+ {
+-	buffer[count++] = cpu_to_le32(PACKET3(PACKET3_PREAMBLE_CNTL, 0));
+-	buffer[count++] = cpu_to_le32(PACKET3_PREAMBLE_END_CLEAR_STATE);
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3(PACKET3_PREAMBLE_CNTL, 0));
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3_PREAMBLE_END_CLEAR_STATE);
+ 
+-	buffer[count++] = cpu_to_le32(PACKET3(PACKET3_CLEAR_STATE, 0));
+-	buffer[count++] = cpu_to_le32(0);
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3(PACKET3_CLEAR_STATE, 0));
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(0);
+ }
+ 
+ /*
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c
+index 869bceb0f..dc7595c42 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c
+@@ -166,11 +166,9 @@ int amdgpu_gmc_set_pte_pde(struct amdgpu_device *adev, void *cpu_pt_addr,
+ 	void __iomem *ptr = (void *)cpu_pt_addr;
+ 	uint64_t value;
+ 
+-	/*
+-	 * The following is for PTE only. GART does not have PDEs.
+-	*/
+ 	value = addr & 0x0000FFFFFFFFF000ULL;
+ 	value |= flags;
++
+ 	writeq(value, ptr + (gpu_page_idx * 8));
+ 
+ 	return 0;
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c
+index e08f58de4..7fc06ebb0 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c
+@@ -299,6 +299,12 @@ int amdgpu_bo_create_reserved(struct amdgpu_device *adev,
+ 	if (gpu_addr)
+ 		*gpu_addr = amdgpu_bo_gpu_offset(*bo_ptr);
+ 
++	if (adev->asic_type == CHIP_OLAND)
++		dev_info(adev->dev,
++			 "DIAG618 BO reserved va=%#llx size=%lu domain=%#x caller=%pS\n",
++			 amdgpu_bo_gpu_offset(*bo_ptr), size, domain,
++			 __builtin_return_address(0));
++
+ 	if (cpu_addr) {
+ 		r = amdgpu_bo_kmap(*bo_ptr, cpu_addr);
+ 		if (r) {
+@@ -355,6 +361,11 @@ int amdgpu_bo_create_kernel(struct amdgpu_device *adev,
+ 	if (r)
+ 		return r;
+ 
++	if (adev->asic_type == CHIP_OLAND && *bo_ptr)
++		dev_info(adev->dev,
++			 "DIAG618 BO kernel va=%#llx size=%lu caller=%pS\n",
++			 amdgpu_bo_gpu_offset(*bo_ptr), size,
++			 __builtin_return_address(0));
+ 	if (*bo_ptr)
+ 		amdgpu_bo_unreserve(*bo_ptr);
+ 
+@@ -1358,6 +1369,12 @@ vm_fault_t amdgpu_bo_fault_reserve_notify(struct ttm_buffer_object *bo)
+ 	if (amdgpu_res_cpu_visible(adev, bo->resource))
+ 		return 0;
+ 
++	dev_warn_ratelimited(adev->dev,
++		"CPU fault on non-visible VRAM BO (%s): start=0x%llx size=0x%llx visible=0x%llx pinned=%d\n",
++		current->comm, (u64)(bo->resource->start << PAGE_SHIFT),
++		(u64)bo->base.size, (u64)adev->gmc.visible_vram_size,
++		bo->pin_count);
++
+ 	/* Can't move a pinned BO to visible VRAM */
+ 	if (abo->tbo.pin_count > 0)
+ 		return VM_FAULT_SIGBUS;
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
+index 5ec5c3ff2..96d4f855b 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
+@@ -32,6 +32,7 @@
+ #include <linux/debugfs.h>
+ 
+ #include <drm/amdgpu_drm.h>
++#include <drm/ttm/ttm_tt.h>
+ #include "amdgpu.h"
+ #include "atom.h"
+ 
+@@ -187,6 +188,13 @@ void amdgpu_ring_commit(struct amdgpu_ring *ring)
+ 	if (count != 0)
+ 		ring->funcs->insert_nop(ring, count);
+ 
++	/* DIAG618: make CPU ring writes visible to a non-coherent GPU */
++	if (ring->ring_obj && ring->ring_obj->tbo.ttm &&
++	    ring->ring_obj->tbo.ttm->sg)
++		dma_sync_sgtable_for_device(ring->adev->dev,
++					    ring->ring_obj->tbo.ttm->sg,
++					    DMA_TO_DEVICE);
++
+ 	mb();
+ 	amdgpu_ring_set_wptr(ring);
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_rlc.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_rlc.c
+index 5aa830a02..b3a593d7d 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_rlc.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_rlc.c
+@@ -93,6 +93,7 @@ int amdgpu_gfx_rlc_init_sr(struct amdgpu_device *adev, u32 dws)
+ 	u32 i;
+ 	int r;
+ 
++	dev_info(adev->dev, "DIAGAMD sr create begin\n");
+ 	/* allocate save restore block */
+ 	r = amdgpu_bo_create_reserved(adev, dws * 4, PAGE_SIZE,
+ 				      AMDGPU_GEM_DOMAIN_VRAM |
+@@ -106,11 +107,14 @@ int amdgpu_gfx_rlc_init_sr(struct amdgpu_device *adev, u32 dws)
+ 		return r;
+ 	}
+ 
++	dev_info(adev->dev, "DIAGAMD sr create done\n");
+ 	/* write the sr buffer */
+ 	src_ptr = adev->gfx.rlc.reg_list;
++	dev_info(adev->dev, "DIAGAMD sr loop begin n=%u\n", adev->gfx.rlc.reg_list_size);
+ 	dst_ptr = adev->gfx.rlc.sr_ptr;
+ 	for (i = 0; i < adev->gfx.rlc.reg_list_size; i++)
+ 		dst_ptr[i] = cpu_to_le32(src_ptr[i]);
++	dev_info(adev->dev, "DIAGAMD sr loop done\n");
+ 	amdgpu_bo_kunmap(adev->gfx.rlc.save_restore_obj);
+ 	amdgpu_bo_unreserve(adev->gfx.rlc.save_restore_obj);
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
+index 0050a6e7b..77874f858 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
+@@ -635,6 +635,13 @@ static int amdgpu_ttm_io_mem_reserve(struct ttm_device *bdev,
+ 
+ 		mem->bus.offset += adev->gmc.aper_base;
+ 		mem->bus.is_iomem = true;
++		/*
++		 * Board quirk: this SoC rejects Normal non-cacheable
++		 * transactions towards the GPU BAR (they get merged into
++		 * wide posted writes and abort).  Use Device mappings.
++		 */
++		if (adev->pdev->vendor == 0x1002 && adev->pdev->device == 0x6611)
++			mem->bus.caching = ttm_uncached;
+ 		break;
+ 	case AMDGPU_PL_DOORBELL:
+ 		mem->bus.offset = mem->start << PAGE_SHIFT;
+@@ -668,6 +675,14 @@ static unsigned long amdgpu_ttm_io_mem_pfn(struct ttm_buffer_object *bo,
+ 	else if (bo->resource->mem_type == AMDGPU_PL_MMIO_REMAP)
+ 		return ((uint64_t)(adev->rmmio_remap.bus_addr + cursor.start)) >> PAGE_SHIFT;
+ 
++	if (bo->resource->mem_type == TTM_PL_VRAM &&
++	    cursor.start + PAGE_SIZE > adev->gmc.visible_vram_size) {
++		dev_warn_ratelimited(adev->dev,
++			"VRAM PFN outside visible window (%s): bo=%p start=0x%llx size=0x%llx visible=0x%llx\n",
++			current->comm, bo, (u64)cursor.start, (u64)bo->base.size,
++			(u64)adev->gmc.visible_vram_size);
++	}
++
+ 	return (adev->gmc.aper_base + cursor.start) >> PAGE_SHIFT;
+ }
+ 
+@@ -1983,8 +1998,20 @@ int amdgpu_ttm_init(struct amdgpu_device *adev)
+ 			"No need to ioremap when real vram size is 0\n");
+ 	else
+ #endif
+-		adev->mman.aper_base_kaddr = ioremap_wc(adev->gmc.aper_base,
+-				adev->gmc.visible_vram_size);
++	{
++		/*
++		 * Board quirk: this SoC rejects Normal non-cacheable
++		 * accesses to the GPU BAR.  Skip the write-combined
++		 * premapping so each BO gets a Device ioremap() instead.
++		 */
++		if (adev->pdev->vendor == 0x1002 &&
++		    adev->pdev->device == 0x6611)
++			DRM_DEBUG_DRIVER("Skipping WC premap for this board\n");
++		else
++			adev->mman.aper_base_kaddr =
++				ioremap_wc(adev->gmc.aper_base,
++					   adev->gmc.visible_vram_size);
++	}
+ #endif
+ 
+ 	/*
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c
+index 9d934c07f..c6b60bf68 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c
+@@ -606,6 +606,13 @@ static int amdgpu_vram_mgr_new(struct ttm_resource_manager *man,
+ 
+ 	if (adev->gmc.xgmi.connected_to_cpu)
+ 		vres->base.bus.caching = ttm_cached;
++	else if (adev->pdev->vendor == 0x1002 &&
++		 adev->pdev->device == 0x6611)
++		/*
++		 * Board quirk: Normal-NC writes towards this GPU's BAR are
++		 * merged into wide posted writes and abort on this SoC.
++		 */
++		vres->base.bus.caching = ttm_uncached;
+ 	else
+ 		vres->base.bus.caching = ttm_write_combined;
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c
+index 805653923..425823850 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c
+@@ -1576,6 +1576,17 @@ static void gfx_v6_0_config_init(struct amdgpu_device *adev)
+ 	adev->gfx.config.double_offchip_lds_buf = 0;
+ }
+ 
++void gmc_v6_0_diag_dump(struct amdgpu_device *adev, const char *stage);
++
++static void gfx_v6_0_diag_gb(struct amdgpu_device *adev, const char *stage)
++{
++	dev_info(adev->dev, "DIAG618 GB %s value=%#x gfx_index=%#x\n",
++		 stage, RREG32(mmGB_ADDR_CONFIG), RREG32(mmGRBM_GFX_INDEX));
++	dev_info(adev->dev, "DIAG618 fault-stage %s status=%#x page=%#x\n",
++		 stage, RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_STATUS),
++		 RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_ADDR));
++}
++
+ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+ {
+ 	u32 gb_addr_config = 0;
+@@ -1584,6 +1595,7 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+ 	u32 hdp_host_path_cntl;
+ 	u32 tmp;
+ 
++	gmc_v6_0_diag_dump(adev, "const-entry");
+ 	switch (adev->asic_type) {
+ 	case CHIP_TAHITI:
+ 		adev->gfx.config.max_shader_engines = 2;
+@@ -1712,7 +1724,9 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+ 		gb_addr_config |= 1 << GB_ADDR_CONFIG__NUM_SHADER_ENGINES__SHIFT;
+ 	adev->gfx.config.gb_addr_config = gb_addr_config;
+ 
++	gfx_v6_0_diag_gb(adev, "before-write");
+ 	WREG32(mmGB_ADDR_CONFIG, gb_addr_config);
++	gfx_v6_0_diag_gb(adev, "immediate-after-write");
+ 	WREG32(mmDMIF_ADDR_CONFIG, gb_addr_config);
+ 	WREG32(mmDMIF_ADDR_CALC, gb_addr_config);
+ 	WREG32(mmHDP_ADDR_CONFIG, gb_addr_config);
+@@ -1727,13 +1741,18 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+ 	}
+ #endif
+ 	gfx_v6_0_tiling_mode_table_init(adev);
++	gfx_v6_0_diag_gb(adev, "after-tiling");
+ 
+ 	gfx_v6_0_setup_rb(adev);
++	gfx_v6_0_diag_gb(adev, "after-rb");
+ 
+ 	gfx_v6_0_setup_spi(adev);
++	gfx_v6_0_diag_gb(adev, "after-spi");
+ 
+ 	gfx_v6_0_get_cu_info(adev);
++	gfx_v6_0_diag_gb(adev, "after-cu");
+ 	gfx_v6_0_config_init(adev);
++	gfx_v6_0_diag_gb(adev, "after-config");
+ 
+ 	WREG32(mmCP_QUEUE_THRESHOLDS,
+ 		((0x16 << CP_QUEUE_THRESHOLDS__ROQ_IB1_START__SHIFT) |
+@@ -1782,6 +1801,24 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+ 	WREG32(mmPA_CL_ENHANCE, PA_CL_ENHANCE__CLIP_VTX_REORDER_ENA_MASK |
+ 				(3 << PA_CL_ENHANCE__NUM_CLIP_SEQ__SHIFT));
+ 
++	dev_info(adev->dev,
++		 "GFX cfg dbg: se=%d pipes=%d cu/sh=%d sh/se=%d rb/se=%d tcc=%d gprs=%d gs=%d ctx=%d row=%dK\n",
++		 adev->gfx.config.max_shader_engines,
++		 adev->gfx.config.max_tile_pipes,
++		 adev->gfx.config.max_cu_per_sh,
++		 adev->gfx.config.max_sh_per_se,
++		 adev->gfx.config.max_backends_per_se,
++		 adev->gfx.config.max_texture_channel_caches,
++		 adev->gfx.config.max_gprs,
++		 adev->gfx.config.max_gs_threads,
++		 adev->gfx.config.max_hw_contexts,
++		 adev->gfx.config.mem_row_size_in_kb);
++	dev_info(adev->dev,
++		 "GFX cfg dbg: gb=%#x gb_read=%#x mc_arb=%#x straps=%#x raster=%#x\n",
++		 adev->gfx.config.gb_addr_config, RREG32(mmGB_ADDR_CONFIG),
++		 adev->gfx.config.mc_arb_ramcfg, RREG32(mmCC_DRM_ID_STRAPS),
++		 RREG32(mmPA_SC_RASTER_CONFIG));
++
+ 	udelay(50);
+ }
+ 
+@@ -1790,7 +1827,7 @@ static int gfx_v6_0_ring_test_ring(struct amdgpu_ring *ring)
+ 	struct amdgpu_device *adev = ring->adev;
+ 	uint32_t tmp = 0;
+ 	unsigned i;
+-	int r;
++	int r = 0;
+ 
+ 	WREG32(mmSCRATCH_REG0, 0xCAFEDEAD);
+ 
+@@ -1798,10 +1835,23 @@ static int gfx_v6_0_ring_test_ring(struct amdgpu_ring *ring)
+ 	if (r)
+ 		return r;
+ 
+-	amdgpu_ring_write(ring, PACKET3(PACKET3_SET_CONFIG_REG, 1));
+-	amdgpu_ring_write(ring, mmSCRATCH_REG0 - PACKET3_SET_CONFIG_REG_START);
+-	amdgpu_ring_write(ring, 0xDEADBEEF);
+-	amdgpu_ring_commit(ring);
++	{
++		u32 w0 = ring->wptr;
++		u32 k;
++
++		amdgpu_ring_write(ring, PACKET3(PACKET3_SET_CONFIG_REG, 1));
++		amdgpu_ring_write(ring, mmSCRATCH_REG0 - PACKET3_SET_CONFIG_REG_START);
++		amdgpu_ring_write(ring, 0xDEADBEEF);
++		amdgpu_ring_commit(ring);
++		dev_info(adev->dev,
++			 "DIAGAMD test pkt w0=%#x w1=%#x rptr=%#x\n",
++			 w0, ring->wptr, RREG32(mmCP_RB0_RPTR));
++		/* ring indices are dwords; buf_mask is the dword ring mask */
++		for (k = 0; k < 8; k++)
++			dev_info(adev->dev, "DIAGAMD t[%#x]=%#x\n",
++				 (w0 + k) & ring->buf_mask,
++				 READ_ONCE(ring->ring[(w0 + k) & ring->buf_mask]));
++	}
+ 
+ 	for (i = 0; i < adev->usec_timeout; i++) {
+ 		tmp = RREG32(mmSCRATCH_REG0);
+@@ -1998,6 +2048,31 @@ static int gfx_v6_0_cp_gfx_load_microcode(struct amdgpu_device *adev)
+ 	WREG32(mmCP_CE_UCODE_ADDR, 0);
+ 	WREG32(mmCP_ME_RAM_WADDR, 0);
+ 	WREG32(mmCP_ME_RAM_RADDR, 0);
++
++	/* debug: ucode versions and an ME RAM readback */
++	{
++		const __le32 *mp = (const __le32 *)(adev->gfx.me_fw->data +
++			le32_to_cpu(me_hdr->header.ucode_array_offset_bytes));
++		u32 ram[4];
++
++		WREG32(mmCP_ME_RAM_RADDR, 0);
++		for (i = 0; i < 4; i++)
++			ram[i] = RREG32(mmCP_ME_RAM_DATA);
++
++		dev_info(adev->dev,
++			 "CP dbg: pfp v%u/%uB ce v%u/%uB me v%u/%uB\n",
++			 le32_to_cpu(pfp_hdr->header.ucode_version),
++			 le32_to_cpu(pfp_hdr->header.ucode_size_bytes),
++			 le32_to_cpu(ce_hdr->header.ucode_version),
++			 le32_to_cpu(ce_hdr->header.ucode_size_bytes),
++			 le32_to_cpu(me_hdr->header.ucode_version),
++			 le32_to_cpu(me_hdr->header.ucode_size_bytes));
++		dev_info(adev->dev,
++			 "CP dbg: me_fw=%08x %08x %08x %08x me_ram=%08x %08x %08x %08x\n",
++			 le32_to_cpup(mp), le32_to_cpup(mp + 1),
++			 le32_to_cpup(mp + 2), le32_to_cpup(mp + 3),
++			 ram[0], ram[1], ram[2], ram[3]);
++	}
+ 	return 0;
+ }
+ 
+@@ -2114,8 +2189,127 @@ static int gfx_v6_0_cp_gfx_resume(struct amdgpu_device *adev)
+ 	/* start the rings */
+ 	gfx_v6_0_cp_gfx_start(adev);
+ 	r = amdgpu_ring_test_helper(ring);
+-	if (r)
++	if (r) {
++		u64 idx = 0;
++		u64 pte_value = 0;
++		u16 command = 0;
++		int command_ret;
++		bool in_gart = ring->gpu_addr >= adev->gmc.gart_start &&
++			       ring->gpu_addr <= adev->gmc.gart_end;
++
++		if (in_gart)
++			idx = (ring->gpu_addr - adev->gmc.gart_start) >> 12;
++		if (in_gart && adev->gart.ptr &&
++		    idx < adev->gart.table_size / sizeof(u64)) {
++			void __iomem *entry = (void __iomem *)adev->gart.ptr + idx * 8;
++
++			pte_value = readl(entry);
++			pte_value |= (u64)readl(entry + 4) << 32;
++		}
++		command_ret = pci_read_config_word(adev->pdev, PCI_COMMAND, &command);
++		dev_info(adev->dev,
++			 "DIAG618 timeout pci_cmd=%#x config_ret=%d pte_dma_page=%#llx hw_rptr=%#x hw_wptr=%#x rptr_hi=%#x\n",
++			 command, command_ret, pte_value & 0x0000fffffffff000ULL,
++			 RREG32(mmCP_RB0_RPTR), RREG32(mmCP_RB0_WPTR),
++			 RREG32(mmCP_RB0_RPTR_ADDR_HI));
++		dev_info(adev->dev,
++			 "DIAG618 ringmem rptr=%#x wptr=%#x fence=%#x trail=%#x ring0=%#x\n",
++			 ring->rptr_cpu_addr ? READ_ONCE(*ring->rptr_cpu_addr) : 0,
++			 ring->wptr_cpu_addr ? READ_ONCE(*ring->wptr_cpu_addr) : 0,
++			 ring->fence_cpu_addr ? READ_ONCE(*ring->fence_cpu_addr) : 0,
++			 ring->trail_fence_cpu_addr ?
++				READ_ONCE(*ring->trail_fence_cpu_addr) : 0,
++			 READ_ONCE(ring->ring[0]));
++		{
++			u32 k;
++
++			dev_info(adev->dev,
++				 "DIAGAMD cp0 me_cntl=%#x rb_cntl=%#x base=%#x scratch=%#x\n",
++				 RREG32(mmCP_ME_CNTL), RREG32(mmCP_RB0_CNTL),
++				 RREG32(mmCP_RB0_BASE), RREG32(mmSCRATCH_REG0));
++			for (k = 0; k < 8; k++)
++				dev_info(adev->dev, "DIAGAMD p[%u]=%#x\n", k,
++					 READ_ONCE(ring->ring[k]));
++			for (k = 0; k < 8; k++) {
++				u32 off = (ring->wptr - 8 + k) & ring->buf_mask;
++
++				dev_info(adev->dev,
++					 "DIAGAMD last[%#x]=%#x\n", off,
++					 READ_ONCE(ring->ring[off]));
++			}
++		}
++		{
++			u32 rp = RREG32(mmCP_RB0_RPTR) & ring->ptr_mask;
++			u32 k;
++
++			dev_info(adev->dev,
++				 "DIAGAMD ring gpu=%#llx size=%#x wptr_sw=%#x rp=%#x\n",
++				 (unsigned long long)ring->gpu_addr, ring->ring_size,
++				 ring->wptr, rp);
++			for (k = 0; k < 10; k++) {
++				u32 off = (rp + k * 4) & ring->ptr_mask;
++
++				dev_info(adev->dev, "DIAGAMD r[%#x]=%#x\n", off,
++					 READ_ONCE(ring->ring[off / 4]));
++			}
++			dev_info(adev->dev,
++				 "DIAGAMD wb gpu=%#llx bo_off=%#llx size=%#llx rptr_a=%#llx fence_a=%#llx\n",
++				 (unsigned long long)adev->wb.gpu_addr,
++				 (unsigned long long)(adev->wb.wb_obj ?
++					adev->wb.wb_obj->tbo.resource->bus.offset : 0),
++				 (unsigned long long)(adev->wb.wb_obj ?
++					adev->wb.wb_obj->tbo.resource->size : 0),
++				 (unsigned long long)ring->rptr_gpu_addr,
++				 (unsigned long long)ring->fence_gpu_addr);
++		}
++		dev_info(adev->dev,
++			 "DIAG618 VM fault0 status=%#x addr=%#x fault1 status=%#x addr=%#x\n",
++			 RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_STATUS),
++			 RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_ADDR),
++			 RREG32(mmVM_CONTEXT1_PROTECTION_FAULT_STATUS),
++			 RREG32(mmVM_CONTEXT1_PROTECTION_FAULT_ADDR));
++		gfx_v6_0_diag_gb(adev, "ring-timeout");
++		{
++			u32 status = RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_STATUS);
++			u64 va = (u64)(RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_ADDR) &
++				       0x0fffffff) << 12;
++			u64 fi = 0, fpte = 0;
++			bool valid = false;
++
++			if (va >= adev->gmc.gart_start && va <= adev->gmc.gart_end) {
++				fi = (va - adev->gmc.gart_start) >> 12;
++				if (adev->gart.ptr && fi < adev->gart.table_size / 8) {
++					void __iomem *entry =
++						(void __iomem *)adev->gart.ptr + fi * 8;
++
++					fpte = readl(entry);
++					fpte |= (u64)readl(entry + 4) << 32;
++					valid = true;
++				}
++			}
++			dev_info(adev->dev,
++				 "DIAG618 fault vmid=%u write=%u client=%#x protections=%#x va=%#llx idx=%llu sampled=%d pte=%#llx\n",
++				 (status >> 25) & 15, (status >> 24) & 1,
++				 (status >> 12) & 255, status & 255, va, fi, valid, fpte);
++		}
++
++		dev_info(adev->dev,
++			 "ring dbg: gpu_addr=%#llx in_gart=%d gart_start=%#llx idx=%llu pte=%#llx wptr=%llu\n",
++			 (unsigned long long)ring->gpu_addr, in_gart,
++			 (unsigned long long)adev->gmc.gart_start, idx,
++			 pte_value, ring->wptr);
++		dev_info(adev->dev,
++			 "CP state: GRBM_STATUS=%#x stalled1=%#x stalled2=%#x stalled3=%#x busy=%#x\n",
++			 RREG32(mmGRBM_STATUS), RREG32(mmCP_STALLED_STAT1),
++			 RREG32(mmCP_STALLED_STAT2), RREG32(mmCP_STALLED_STAT3),
++			 RREG32(mmCP_BUSY_STAT));
++		dev_info(adev->dev,
++			 "CP state: me_cntl=%#x rb0_cntl=%#x rb0_base=%#x rb0_rptr_addr=%#x scratch0=%#x\n",
++			 RREG32(mmCP_ME_CNTL), RREG32(mmCP_RB0_CNTL),
++			 RREG32(mmCP_RB0_BASE), RREG32(mmCP_RB0_RPTR_ADDR),
++			 RREG32(mmSCRATCH_REG0));
+ 		return r;
++	}
+ 
+ 	return 0;
+ }
+@@ -2381,6 +2575,7 @@ static int gfx_v6_0_rlc_init(struct amdgpu_device *adev)
+ 		adev->gfx.rlc.clear_state_size = gfx_v6_0_get_csb_size(adev);
+ 		dws = adev->gfx.rlc.clear_state_size + (256 / 4);
+ 
++		dev_info(adev->dev, "DIAGAMD cs create begin dws=%u\n", dws);
+ 		r = amdgpu_bo_create_reserved(adev, dws * 4, PAGE_SIZE,
+ 					      AMDGPU_GEM_DOMAIN_VRAM |
+ 					      AMDGPU_GEM_DOMAIN_GTT,
+@@ -2399,6 +2594,20 @@ static int gfx_v6_0_rlc_init(struct amdgpu_device *adev)
+ 		dst_ptr[0] = cpu_to_le32(upper_32_bits(reg_list_mc_addr));
+ 		dst_ptr[1] = cpu_to_le32(lower_32_bits(reg_list_mc_addr));
+ 		dst_ptr[2] = cpu_to_le32(adev->gfx.rlc.clear_state_size);
++		{
++			struct ttm_resource *res =
++				adev->gfx.rlc.clear_state_obj->tbo.resource;
++
++			dev_info(adev->dev,
++				 "DIAGAMD cs bo off=%#llx size=%#llx start=%#llx gpu=%#llx aper=%#llx vis=%#llx\n",
++				 (unsigned long long)res->bus.offset,
++				 (unsigned long long)res->size,
++				 (unsigned long long)res->start,
++				 (unsigned long long)adev->gfx.rlc.clear_state_gpu_addr,
++				 (unsigned long long)adev->gmc.aper_base,
++				 (unsigned long long)adev->gmc.visible_vram_size);
++		}
++		dev_info(adev->dev, "DIAGAMD cs build begin\n");
+ 		gfx_v6_0_get_csb_buffer(adev, &dst_ptr[(256/4)]);
+ 		amdgpu_bo_kunmap(adev->gfx.rlc.clear_state_obj);
+ 		amdgpu_bo_unreserve(adev->gfx.rlc.clear_state_obj);
+@@ -2541,6 +2750,13 @@ static int gfx_v6_0_rlc_resume(struct amdgpu_device *adev)
+ 	gfx_v6_0_enable_lbpw(adev, gfx_v6_0_lbpw_supported(adev));
+ 	adev->gfx.rlc.funcs->start(adev);
+ 
++	dev_info(adev->dev,
++		 "RLC dbg: ver=%u size=%u cs_data=%px cs_size=%u csb=%u rlc_cntl=%#x\n",
++		 le32_to_cpu(hdr->header.ucode_version),
++		 le32_to_cpu(hdr->header.ucode_size_bytes),
++		 adev->gfx.rlc.cs_data, adev->gfx.rlc.clear_state_size,
++		 gfx_v6_0_get_csb_size(adev), RREG32(mmRLC_CNTL));
++
+ 	return 0;
+ }
+ 
+@@ -2867,9 +3083,9 @@ static void gfx_v6_0_get_csb_buffer(struct amdgpu_device *adev, u32 *buffer)
+ 	count = amdgpu_gfx_csb_preamble_start(buffer);
+ 	count = amdgpu_gfx_csb_data_parser(adev, buffer, count);
+ 
+-	buffer[count++] = cpu_to_le32(PACKET3(PACKET3_SET_CONTEXT_REG, 1));
+-	buffer[count++] = cpu_to_le32(mmPA_SC_RASTER_CONFIG - PACKET3_SET_CONTEXT_REG_START);
+-	buffer[count++] = cpu_to_le32(adev->gfx.config.rb_config[0][0].raster_config);
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(PACKET3(PACKET3_SET_CONTEXT_REG, 1));
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(mmPA_SC_RASTER_CONFIG - PACKET3_SET_CONTEXT_REG_START);
++	((volatile u32 *)buffer)[count++] = cpu_to_le32(adev->gfx.config.rb_config[0][0].raster_config);
+ 
+ 	amdgpu_gfx_csb_preamble_end(buffer, count);
+ }
+@@ -3055,13 +3271,17 @@ static int gfx_v6_0_sw_init(struct amdgpu_ip_block *ip_block)
+ 	if (r)
+ 		return r;
+ 
++	dev_info(adev->dev, "DIAGAMD gfx ucode begin\n");
+ 	r = gfx_v6_0_init_microcode(adev);
++	dev_info(adev->dev, "DIAGAMD gfx ucode r=%d\n", r);
+ 	if (r) {
+ 		DRM_ERROR("Failed to load gfx firmware!\n");
+ 		return r;
+ 	}
+ 
++	dev_info(adev->dev, "DIAGAMD gfx rlc begin\n");
+ 	r = adev->gfx.rlc.funcs->init(adev);
++	dev_info(adev->dev, "DIAGAMD gfx rlc r=%d\n", r);
+ 	if (r) {
+ 		DRM_ERROR("Failed to init rlc BOs!\n");
+ 		return r;
+@@ -3071,6 +3291,7 @@ static int gfx_v6_0_sw_init(struct amdgpu_ip_block *ip_block)
+ 		ring = &adev->gfx.gfx_ring[i];
+ 		ring->ring_obj = NULL;
+ 		sprintf(ring->name, "gfx");
++		dev_info(adev->dev, "DIAGAMD gfx ring begin\n");
+ 		r = amdgpu_ring_init(adev, ring, 2048,
+ 				     &adev->gfx.eop_irq,
+ 				     AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP,
+@@ -3130,15 +3351,19 @@ static int gfx_v6_0_hw_init(struct amdgpu_ip_block *ip_block)
+ 	int r;
+ 	struct amdgpu_device *adev = ip_block->adev;
+ 
++	gmc_v6_0_diag_dump(adev, "gfx-entry");
+ 	gfx_v6_0_constants_init(adev);
++	gmc_v6_0_diag_dump(adev, "gfx-const-done");
+ 
+ 	r = adev->gfx.rlc.funcs->resume(adev);
+ 	if (r)
+ 		return r;
++	gmc_v6_0_diag_dump(adev, "gfx-rlc-done");
+ 
+ 	r = gfx_v6_0_cp_resume(adev);
+ 	if (r)
+ 		return r;
++	gmc_v6_0_diag_dump(adev, "gfx-cp-done");
+ 
+ 	adev->gfx.ce_ram_size = 0x8000;
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c b/drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c
+index 8ce452a42..3167884d4 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c
+@@ -45,6 +45,92 @@ static void gmc_v6_0_set_gmc_funcs(struct amdgpu_device *adev);
+ static void gmc_v6_0_set_irq_funcs(struct amdgpu_device *adev);
+ static int gmc_v6_0_wait_for_idle(struct amdgpu_ip_block *ip_block);
+ 
++static u64 gmc_v6_0_diag_pte(struct amdgpu_device *adev, u64 va)
++{
++	u64 idx;
++	void __iomem *entry;
++	u64 v;
++
++	if (!va || va < adev->gmc.gart_start || va > adev->gmc.gart_end)
++		return ~0ULL;
++	idx = (va - adev->gmc.gart_start) >> 12;
++	if (!adev->gart.ptr || idx >= adev->gart.table_size / 8)
++		return ~0ULL;
++	entry = (void __iomem *)adev->gart.ptr + idx * 8;
++	v = readl(entry);
++	v |= (u64)readl(entry + 4) << 32;
++	return v;
++}
++
++void gmc_v6_0_diag_dump(struct amdgpu_device *adev, const char *stage)
++{
++	return; /* DIAG618 disabled */
++
++	dev_info(adev->dev,
++		 "DIAG618 %s fault=%#x page=%#x ih_base=%#x ih_rb_cntl=%#x ih_cntl=%#x\n",
++		 stage,
++		 RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_STATUS),
++		 RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_ADDR),
++		 RREG32(mmIH_RB_BASE), RREG32(mmIH_RB_CNTL),
++		 RREG32(mmIH_CNTL));
++	dev_info(adev->dev,
++		 "DIAG618 %s ctx0 cntl=%#x pt_base=%#x start=%#x end=%#x dbg=%#x\n",
++		 stage, RREG32(mmVM_CONTEXT0_CNTL),
++		 RREG32(mmVM_CONTEXT0_PAGE_TABLE_BASE_ADDR),
++		 RREG32(mmVM_CONTEXT0_PAGE_TABLE_START_ADDR),
++		 RREG32(mmVM_CONTEXT0_PAGE_TABLE_END_ADDR),
++		 RREG32(mmVM_CONTEXT0_PROTECTION_FAULT_DEFAULT_ADDR));
++	dev_info(adev->dev,
++		 "DIAG618 %s ap low=%#x high=%#x def=%#x fb_loc=%#x l1tlb=%#x l2=%#x l2_2=%#x\n",
++		 stage, RREG32(mmMC_VM_SYSTEM_APERTURE_LOW_ADDR),
++		 RREG32(mmMC_VM_SYSTEM_APERTURE_HIGH_ADDR),
++		 RREG32(mmMC_VM_SYSTEM_APERTURE_DEFAULT_ADDR),
++		 RREG32(mmMC_VM_FB_LOCATION), RREG32(mmMC_VM_MX_L1_TLB_CNTL),
++		 RREG32(mmVM_L2_CNTL), RREG32(mmVM_L2_CNTL2));
++	dev_info(adev->dev,
++		 "DIAG618 %s pte ih(%#llx)=%#llx wb(%#llx)=%#llx\n",
++		 stage, adev->irq.ih.gpu_addr,
++		 gmc_v6_0_diag_pte(adev, adev->irq.ih.gpu_addr),
++		 adev->wb.gpu_addr, gmc_v6_0_diag_pte(adev, adev->wb.gpu_addr));
++	{
++		void __iomem *s = ioremap(0xee200000, 0x1000);
++		void __iomem *t = ioremap(0xee180000, 0x1000);
++
++		if (s) {
++			dev_info(adev->dev,
++				 "DIAG618 %s smmu cr0=%#x cr0ack=%#x gerr=%#x gerrn=%#x idr0=%#x\n",
++				 stage, readl(s + 0x20), readl(s + 0x24),
++				 readl(s + 0x60), readl(s + 0x64), readl(s));
++			iounmap(s);
++		}
++		if (t) {
++			dev_info(adev->dev,
++				 "DIAG618 %s tbu 0=%#x 10=%#x 40=%#x 100=%#x\n",
++				 stage, readl(t), readl(t + 0x10),
++				 readl(t + 0x40), readl(t + 0x100));
++			iounmap(t);
++		}
++	}
++	{
++		struct amdgpu_ih_ring *ih = &adev->irq.ih;
++		u32 *ring = ih->ring;
++		u32 w0 = 0, w1 = 0, w2 = 0, w3 = 0;
++
++		if (ring) {
++			w0 = READ_ONCE(ring[0]);
++			w1 = READ_ONCE(ring[1]);
++			w2 = READ_ONCE(ring[2]);
++			w3 = READ_ONCE(ring[3]);
++		}
++		dev_info(adev->dev,
++			 "DIAG618 %s ih rptr_reg=%#x wptr_reg=%#x wb_wptr=%#x wb_rptr=%#x ring=%08x,%08x,%08x,%08x\n",
++			 stage, RREG32(mmIH_RB_RPTR), RREG32(mmIH_RB_WPTR),
++			 ih->wptr_cpu ? READ_ONCE(*ih->wptr_cpu) : 0,
++			 ih->rptr_cpu ? READ_ONCE(*ih->rptr_cpu) : 0,
++			 w0, w1, w2, w3);
++	}
++}
++
+ MODULE_FIRMWARE("amdgpu/tahiti_mc.bin");
+ MODULE_FIRMWARE("amdgpu/pitcairn_mc.bin");
+ MODULE_FIRMWARE("amdgpu/verde_mc.bin");
+@@ -517,6 +603,7 @@ static int gmc_v6_0_gart_enable(struct amdgpu_device *adev)
+ 	u32 field;
+ 	int i;
+ 
++	gmc_v6_0_diag_dump(adev, "gart-start");
+ 	if (adev->gart.bo == NULL) {
+ 		dev_err(adev->dev, "No VRAM object for PCIE GART.\n");
+ 		return -EINVAL;
+@@ -561,6 +648,7 @@ static int gmc_v6_0_gart_enable(struct amdgpu_device *adev)
+ 	       VM_CONTEXT0_CNTL__ENABLE_CONTEXT_MASK |
+ 	       (0UL << VM_CONTEXT0_CNTL__PAGE_TABLE_DEPTH__SHIFT) |
+ 	       VM_CONTEXT0_CNTL__RANGE_PROTECTION_FAULT_ENABLE_DEFAULT_MASK);
++	gmc_v6_0_diag_dump(adev, "gart-ctx0");
+ 
+ 	WREG32(0x575, 0);
+ 	WREG32(0x576, 0);
+@@ -598,6 +686,26 @@ static int gmc_v6_0_gart_enable(struct amdgpu_device *adev)
+ 		gmc_v6_0_set_fault_enable_default(adev, true);
+ 
+ 	gmc_v6_0_flush_gpu_tlb(adev, 0, 0, 0);
++	gmc_v6_0_diag_dump(adev, "gart-flushed");
++	if (adev->gart.ptr) {
++		void __iomem *pte = (void __iomem *)adev->gart.ptr;
++
++		dev_info(adev->dev,
++			 "GART dbg: table=%#llx bo_start=%#llx bo_size=%#llx ptr=%px\n",
++			 (unsigned long long)table_addr,
++			 (unsigned long long)adev->gart.bo->tbo.resource->start,
++			 (unsigned long long)adev->gart.bo->tbo.resource->size,
++			 pte);
++		dev_info(adev->dev, "GART dbg: npages=%u dummy=%#llx\n",
++			 adev->gart.num_gpu_pages,
++			 (unsigned long long)adev->dummy_page_addr);
++		/*
++		 * GART PTEs live in VRAM.  If they are read here, they must
++		 * use explicit 8-byte accessors: adjacent u64 loads are merged
++		 * into a 16-byte ldp by the compiler, which this board's PCIe
++		 * path rejects.  Entries 0/1 are unused, so do not dump them.
++		 */
++	}
+ 	dev_info(adev->dev, "PCIE GART of %uM enabled (table at 0x%016llX).\n",
+ 		 (unsigned int)(adev->gmc.gart_size >> 20),
+ 		 (unsigned long long)table_addr);
+@@ -949,7 +1057,9 @@ static int gmc_v6_0_hw_init(struct amdgpu_ip_block *ip_block)
+ 	int r;
+ 	struct amdgpu_device *adev = ip_block->adev;
+ 
++	gmc_v6_0_diag_dump(adev, "gmc-entry");
+ 	gmc_v6_0_mc_program(adev);
++	gmc_v6_0_diag_dump(adev, "after-mc");
+ 
+ 	if (!(adev->flags & AMD_IS_APU)) {
+ 		r = gmc_v6_0_mc_load_microcode(adev);
+@@ -962,6 +1072,7 @@ static int gmc_v6_0_hw_init(struct amdgpu_ip_block *ip_block)
+ 	r = gmc_v6_0_gart_enable(adev);
+ 	if (r)
+ 		return r;
++	gmc_v6_0_diag_dump(adev, "gmc-done");
+ 
+ 	if (amdgpu_emu_mode == 1)
+ 		return amdgpu_gmc_vram_checking(adev);
+diff --git a/drivers/gpu/drm/amd/amdgpu/si_ih.c b/drivers/gpu/drm/amd/amdgpu/si_ih.c
+index 1df00f8a2..f28962ca7 100644
+--- a/drivers/gpu/drm/amd/amdgpu/si_ih.c
++++ b/drivers/gpu/drm/amd/amdgpu/si_ih.c
+@@ -30,6 +30,10 @@
+ 
+ #include "oss/oss_1_0_d.h"
+ #include "oss/oss_1_0_sh_mask.h"
++#include "gmc/gmc_6_0_d.h"
++#include "gmc/gmc_6_0_sh_mask.h"
++
++void gmc_v6_0_diag_dump(struct amdgpu_device *adev, const char *stage);
+ 
+ static void si_ih_set_interrupt_funcs(struct amdgpu_device *adev);
+ 
+@@ -67,6 +71,7 @@ static int si_ih_irq_init(struct amdgpu_device *adev)
+ 	u32 interrupt_cntl, ih_cntl, ih_rb_cntl;
+ 
+ 	si_ih_disable_interrupts(adev);
++	gmc_v6_0_diag_dump(adev, "ih-pre");
+ 	/* set dummy read address to dummy page address */
+ 	WREG32(INTERRUPT_CNTL2, adev->dummy_page_addr >> 8);
+ 	interrupt_cntl = RREG32(INTERRUPT_CNTL);
+@@ -75,6 +80,7 @@ static int si_ih_irq_init(struct amdgpu_device *adev)
+ 	WREG32(INTERRUPT_CNTL, interrupt_cntl);
+ 
+ 	WREG32(IH_RB_BASE, adev->irq.ih.gpu_addr >> 8);
++	gmc_v6_0_diag_dump(adev, "ih-base-written");
+ 	rb_bufsz = order_base_2(adev->irq.ih.ring_size / 4);
+ 
+ 	ih_rb_cntl = IH_WPTR_OVERFLOW_ENABLE |
+@@ -94,7 +100,14 @@ static int si_ih_irq_init(struct amdgpu_device *adev)
+ 	WREG32(IH_CNTL, ih_cntl);
+ 
+ 	pci_set_master(adev->pdev);
++	mdelay(20);
+ 	si_ih_enable_interrupts(adev);
++	mdelay(20);
++	gmc_v6_0_diag_dump(adev, "ih-enabled");
++	WREG32(mmVM_CONTEXT0_CNTL2,
++	       VM_CONTEXT0_CNTL2__CLEAR_PROTECTION_FAULT_STATUS_ADDR_MASK);
++	udelay(10);
++	gmc_v6_0_diag_dump(adev, "ih-clear");
+ 
+ 	return 0;
+ }
+@@ -174,6 +187,7 @@ static int si_ih_sw_init(struct amdgpu_ip_block *ip_block)
+ 	r = amdgpu_ih_ring_init(adev, &adev->irq.ih, 64 * 1024, false);
+ 	if (r)
+ 		return r;
++	gmc_v6_0_diag_dump(adev, "ih-ring-alloc");
+ 
+ 	return amdgpu_irq_init(adev);
+ }
+-- 
+2.47.3
+

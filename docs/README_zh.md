@@ -2,43 +2,73 @@
 
 # linux-mainline-hisi-9000c
 
-面向华为麒麟 9000C（代号 `charlotte`，板卡 `QHW-100` / `SP1PANGUXM`）单板计算机的
+面向华为麒麟 9000C（代号 `charlotte`，板卡 `QHW-100`）单板计算机的
 Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工具集。
 
-厂商 5.10 内核（`5.10.97-38-9000c`）保持为默认；6.18 是独立的测试镜像。
+厂商 5.10 内核（`5.10.97-38-9000c`）保持为默认；6.18 是独立的一次性测试镜像。
 
 ## 包含内容
 
 ### 仓库结构
 
 - `patches/`：6.18 内核补丁系列（`git am` 可直接应用，基线为 `v6.18`）
-- `defconfig/`：6.18 构建使用的本地内核配置
+- `defconfig/`：6.18 构建与 CI 使用的内核配置
 - `drivers/`：补丁系列新增/修改的驱动源码本地镜像
 - `dts/`：补丁系列使用的板级 DTS/DTSI 本地镜像
 - `docs/`：移植笔记和构建指南
-- `firmware/`：固件说明（6.18 不需要额外的板级固件 blob）
+- `firmware/`：固件说明（amdgpu 的常见 GCN 固件集，用于 `CONFIG_EXTRA_FIRMWARE`）
 - `tools/`：板端辅助工具（MMIO 诊断）
-- `scripts/ci/`：非交互式构建脚本
+- `scripts/ci/`：非交互式固件获取与内核构建脚本
+- `.github/workflows/`：从干净 `v6.18` 构建同一内核的 CI
 
 ### 功能状态
 
-| 功能                         | 5.10 厂商内核 | 6.18 主线                                                                                                                     |
-| -------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 8c12t SMP 启动（8 核 12 线程）    | 是         | 是                                                                                                                           |
-| 串口控制台（`uart_v500`）         | 是         | 是                                                                                                                           |
-| UFS（HUF S）                       | 是         | 是，HS-G4 / 2 lanes（读约 931 MB/s）                                                                                              |
-| PCIe0（板载 ASM1064 SATA）     | 是         | 是，Gen3 x1 + `ahci`                                                                                                          |
-| PCIe1（外部 x1 插槽）            | 是         | 是，Gen3 x1；需 FF-A `SET_MEM_UNSEC`，BAR0 在总线侧 `0x90000000`、经低 4 GiB 的 56 MiB 窗口映射                                              |
-| Radeon 显卡（Oland）           | —         | **是**：5 个 ring + 5 个 IB 测试全部通过，fbdev 输出正常、屏幕文字可读                                                                            |
-| amdgpu                     | 未编入       | **X11 / Weston / GNOME Wayland 可用（有已知问题）**：GMC/GART、UVD、DVI-I-1/合成器正常（关闭 DRM fbdev 后无 fb0）；radeonsi 下 GL 4.6 / GLES 3.2。GNOME Wayland 4K@30 vsync 约 29.7 FPS、1080p@60 约 52–59 FPS，关 vsync 3139 FPS；4K↔1080p 切换已由补丁 0015 修复，X11/Wayland 均已复测 |
-| 显示（厂商 DPU/HDMI）            | 是         | 尚未（只有厂商 `dkmd`）                                                                                                             |
-| CPU 调频（`cpufreq`）             | 是         | 是：三簇 `charlotte-hv`（hw_vote），335–1550 / 335–2180 / 1120–2300 MHz；schedutil/userspace |
-| 用户/IPC 命名空间（flatpak/docker） | 是         | 是：`USER_NS` / `SYSVIPC` / `IPC_NS` 已启用 |
+| 功能                         | 厂商内核 5.10.97 | 主线内核 6.18（本仓库） |
+| -------------------------- | ------------- | ------------------- |
+| 8c12t SMP 启动（8 核 12 线程）    | 5.10          | 6.18                |
+| 串口控制台（`uart_v500`）         | 5.10          | 6.18                |
+| UFS（HS-G4，2 lanes）            | 5.10          | 6.18                |
+| PCIe0（板载 ASM1064）          | 5.10          | 6.18                |
+| SATA（AHCI）                   | 5.10          | 6.18                |
+| PCIe1（外部 x1 插槽）            | 5.10          | 6.18                |
+| USB 2.0 / 3.0（dwc3 + xhci）  | 5.10          | 6.18                |
+| USB 网卡（RTL8153 / `r8152`）   | 5.10          | 6.18                |
+| amdgpu（PCIe1 上的 Oland 独显）  | —             | 6.18                |
+| HDMI 音频（独显 HDA）             | —             | 6.18                |
+| SoC 显示（厂商 DPU/HDMI）          | 5.10          | —                   |
+| SoC GPU（Mali / `hvgr`）        | 5.10          | —                   |
+| 视频解码（VDEC）                  | 5.10          | —                   |
+| 视频编码（VENC）                  | 5.10          | —                   |
+| CPU 调频（`hw_vote`）              | 5.10          | 6.18                |
+| cpuidle（WFI / cluster idle）    | 5.10          | —                   |
+| 挂起 / 恢复（deep）                | 5.10          | —                   |
+| 热管理（thermal zones）             | 5.10          | —                   |
+| I2C                              | 5.10          | —                   |
+| SPI                              | 5.10          | —                   |
+| GPIO / pinctrl                   | 5.10          | —                   |
+| RTC                              | 5.10          | —                   |
+| PMU（perf）                       | 5.10          | —                   |
+| IOMMU（SMMU）                     | 5.10          | —                   |
+| KVM（arm64 VHE）                  | 5.10          | 6.18                |
+| 命名空间（user / IPC / mount / PID） | 5.10          | 6.18                |
+| binder / binderfs                | 5.10          | 6.18                |
+| 常见文件系统                        | 5.10          | 6.18                |
+
+`5.10` = 厂商内核 `5.10.97-38-9000c`；`6.18` = 上游 v6.18 加本仓库补丁系列
+（仅上游 v6.18 没有这块板的支持）；`—` = 无驱动或尚未实现。厂商内核提供
+`/dev/binder` 但没有 binderfs；6.18 使用 binderfs。厂商内核未编入
+`radeon`/`amdgpu`，所以外接显卡在 5.10 下只能在 PCIe1 枚举，不能驱动。
+
+默认 6.18 配置（`defconfig/charlotte_6.18_defconfig`）以 Debian
+`6.18.12+deb13-arm64` 配置为基础，保留其设备与文件系统覆盖，同时关闭
+`DEBUG_INFO` / BTF、Rust 驱动和模块压缩以控制构建体积和时间。
+`CONFIG_DRM_RADEON` 未设置，不生成 `radeon.ko`；SI/CIK 显卡由 `amdgpu`
+（`CONFIG_DRM_AMDGPU_SI` / `_CIK`）接管。Oland 走 legacy DCE，因此
+`CONFIG_DRM_AMD_DC` 未启用。
 
 调频走厂商 hw_vote 块（SoC 没有主线 clock provider），`charlotte-hv`
-暴露三个 policy（little / middle / big）。`USER_NS` + `SYSVIPC` +
-`IPC_NS` 让 flatpak/docker 可以创建用户和 IPC 命名空间。寄存器、
-OPP 表和实测见 [cpufreq_zh.md](cpufreq_zh.md)。
+暴露三个 policy（little / middle / big）。寄存器、OPP 表和实测见
+[cpufreq_zh.md](cpufreq_zh.md)。
 
 ### 补丁来源
 
@@ -52,7 +82,7 @@ OPP 表和实测见 [cpufreq_zh.md](cpufreq_zh.md)。
   arm64 外接 GPU 的内核补丁集。本板 PCIe1 的三个根因（MMIO 必须 Device
   映射、需要对齐修复、GTT 系统内存需强制 WC）与该项目的
   0001/0002/0003 一一对应，详见
-  [pcie1_ffa_bar_zh.md](pcie1_ffa_bar_zh.md) 第 5 节。
+  [pcie1_ffa_bar_zh.md](pcie1_ffa_bar_zh.md)。
 
 **不要**参考 `hi3660`/`hi3670`：Kirin 9000C 的 UFS/PCIe/时钟模块与它们不同。
 
@@ -71,10 +101,39 @@ OPP 表和实测见 [cpufreq_zh.md](cpufreq_zh.md)。
 - `0013`：补上 SI 的 PASID TLB flush 回调
 - `0014`：reset magic 和 UVD 消息缓冲区改用 I/O 访问器
 - `0015`：modeset 后恢复 DCE vblank/pageflip 中断掩码，修复 4K↔1080p 切换
-- `0016`：legacy set_base 只对确实持有 pin 的旧 FB 做 unpin，消除启动时 ttm_bo_unpin WARNING
+- `0016`：legacy set_base 只对确实持有 pin 的旧 FB 做 unpin，消除启动时 `ttm_bo_unpin` WARNING
 - `0017`：加入 `charlotte-hv` CPUFreq 驱动与 hw_vote/OPP 表
 - `0018`：按运行板拆分 PCIe1 窗口（1 MiB 32-bit + 56 MiB 64-bit）
-- 实测与证据见 [amdgpu_bringup_zh.md](amdgpu_bringup_zh.md)
+- `0019`：整理 amdgpu 最终 VRAM/GART/CSB/ring 修复
+- `0020`：修正 PCIe1 inbound iATU 窗口与 BAR0 relocation
+- `0021`：`dwc3-of-simple` 增加 `hisilicon,dwc3-usb`
+
+### GPU 固件
+
+`CONFIG_EXTRA_FIRMWARE` 内嵌 253 个 `amdgpu/<codename>_*.bin`（约 17 MiB），
+覆盖常见 GCN：SI（`tahiti`、`pitcairn`、`verde`、`hainan`）、CIK
+（`bonaire`、`hawaii`、`kaveri`、`kabini`、`mullins`）、VI（`tonga`、
+`fiji`、`topaz`、`carrizo`、`stoney`）、Polaris、Vega，以及 Oland。
+`scripts/ci/fetch_firmware.sh` 会按配置列表从 `/lib/firmware` 或固定的
+`linux-firmware` 镜像收集这些文件，保证干净检出也能构建同一镜像。
+详见 [firmware/README.md](../firmware/README.md)。
+
+### 已知问题
+
+- 56 MiB 窗口、BAR0 relocation 和 GTT 策略都是按本板的 Oland 卡调的；
+  其他 GCN 卡仍需要各自的 PCIe 窗口、BAR 和供电适配，见
+  [amdgpu_bringup_zh.md](amdgpu_bringup_zh.md)。
+- `CONFIG_DRM_AMD_DC` 为 legacy Oland 关闭；Polaris/Vega 通常需要重新
+  启用 DC（以及 `AMD_DC_FP`）才能正常显示。
+- 测试启动项关闭了 DRM fbdev（`drm_kms_helper.fbdev_emulation=0`）：
+  4K fbcon BO 无法在 56 MiB 窗口内完成 pin。合成器仍以 4K 运行；
+  启动时没有显示控制台，使用串口控制台。
+- GDM greeter 的板级 SoC 显示兼容库注入会与 dGPU EGL/GBM 冲突；
+  去掉该 PAM 环境注入后 greeter 正常，用户会话不受影响。
+- Weston 开 vsync 时在该 legacy 非 atomic 路径上只有半刷新率；
+  `vblank_mode=0` 可解除限制。
+- GPU DPM 正常：`low` = 300/300 MHz，`high` = 825/1000 MHz，`auto`
+  随负载升降。`amdgpu_pm_info` 的值以 10 kHz 为单位。
 
 ### 工具
 
@@ -85,34 +144,33 @@ OPP 表和实测见 [cpufreq_zh.md](cpufreq_zh.md)。
 
 - 构建指南（板端 Ubuntu/Debian）：[English](build_guide_ubuntu_en.md) | [中文](build_guide_ubuntu_zh.md)
 - UFS 移植笔记：[中文](ufs_bringup_zh.md)
-- PCIe / amdgpu 笔记：[中文](pci_amdgpu_zh.md)
+- PCIe1 / FF-A / BAR 窗口：[中文](pcie1_ffa_bar_zh.md)
+- amdgpu 与 Oland 显示：[中文](amdgpu_bringup_zh.md)
+- scanout BO pin 分析：[中文](scanout_bo_pin_zh.md)
 - CPU 调频（hw_vote / OPP / governor）：[中文](cpufreq_zh.md)
-- PCIe1 / FF-A / 64 位窗口：[中文](pcie1_ffa_bar_zh.md)
-- amdgpu 迁移记录：[中文](amdgpu_bringup_zh.md)
-- scanout BO pin 失败分析（greeter PAM / 4K fbcon / 0016）：[中文](scanout_bo_pin_zh.md)
-- 当前可用桌面：GNOME Wayland（amdgpu + radeonsi，DVI-I-1
-  @3840x2160@30）；X11 GNOME 和 Weston 也可用。4K↔1080p 切换已由
-  补丁 0015 修复并在 Wayland/X11 下复测。用户态 VRAM→GTT 策略让
-  SError 消失；第 2 轮出现的约 555 秒 Xorg 停顿在第 3 轮未复现。
-  诊断服务已修正（不再读取 1 GiB 的 `amdgpu_vram` debugfs）并暂时
-  禁用。详见 [amdgpu_bringup_zh.md](amdgpu_bringup_zh.md) 第 8 节
 - USB 网卡 / 网络笔记：[中文](net_bringup_zh.md)
-- 显示移植计划：[中文](display_bringup_zh.md)
-- 完整移植报告：[中文](bringup_report_zh.md)
 
-## 构建验证
+## 构建与 CI
 
-当前补丁系列和 `defconfig/charlotte_6.18_defconfig` 可以在干净的上游
-`v6.18` 上构建通过；配置一致性和 `git am` 冲突的踩坑记录见
-[构建验证记录](build_verification_zh.md)。
+`scripts/ci/fetch_firmware.sh` 按配置准备固件，`scripts/ci/build_kernel.sh`
+在干净的 `v6.18` 上应用 `patches/*.patch`、安装
+`defconfig/charlotte_6.18_defconfig`，构建 `Image`/`dtbs`/`modules`
+并收集产物。
+
+GitHub Actions 工作流 `build-hisi-9000c-6.18` 在 `ubuntu-24.04` 上用
+`gcc-aarch64-linux-gnu` 运行同样的两个脚本，上传 `Image`、DTB、
+`System.map`、内核配置和模块压缩包。检查项和本地复现见
+[构建验证](build_verification_zh.md)。
 
 ## 安全注意事项
 
 - 不要读未上电的显示/PCIe MMIO 块；6.18 冷启动时可能触发 NoC SError 并复位。
-- 板级部署、磁盘和 rootfs 操作不在本文范围内。
 
 ## 参考
 
 - 华为手机内核源码包（`HBN-AL00,HBN-AL10,HBN-AL80`）：厂商 UFS、kport PCIe、
   extreme CRG 和 dkmd 显示实现
 - 板子运行时的厂商设备树（QHW-100）
+- [`mariobalanica/arm-pcie-gpu-patches`](https://github.com/mariobalanica/arm-pcie-gpu-patches)：
+  arm64 PCIe GPU 移植参考
+- `linux-firmware`：内嵌的 `amdgpu/<codename>_*.bin` 固件集

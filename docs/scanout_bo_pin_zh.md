@@ -3,7 +3,8 @@
 - 日期：2026-11-26
 - 平台：Kirin 9000C（`charlotte`）+ Oland `[1002:6611]`（PCIe1）
 - 软件栈：Linux 6.18 + amdgpu（SI / DCE 6.0），GNOME / Mutter
-- 相关补丁：0011–0016（56 MiB 窗口、GTT 策略、vblank、旧 FB unpin）
+- 相关补丁：0011–0016、0019（56 MiB 窗口、GTT 策略、vblank、旧 FB unpin、
+  最终 VRAM/GART 修复）
 
 ## 结论
 
