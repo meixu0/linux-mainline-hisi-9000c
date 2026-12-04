@@ -1,0 +1,39 @@
+From 498756f005b18fa05e5b8e7b6c057fc23e699853 Mon Sep 17 00:00:00 2001
+From: hisi-9000c buildbot <buildbot@localhost>
+Date: Fri, 4 Dec 2026 23:12:14 +0800
+Subject: [PATCH] gxde: build only charlotte DTB and install it at /boot
+
+---
+ arch/arm64/boot/dts/hisilicon/Makefile | 8 --------
+ scripts/package/builddeb               | 1 +
+ 2 files changed, 1 insertion(+), 8 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/hisilicon/Makefile b/arch/arm64/boot/dts/hisilicon/Makefile
+index b12f30830..5d227a923 100644
+--- a/arch/arm64/boot/dts/hisilicon/Makefile
++++ b/arch/arm64/boot/dts/hisilicon/Makefile
+@@ -1,9 +1 @@
+-# SPDX-License-Identifier: GPL-2.0
+ dtb-$(CONFIG_ARCH_HISI) += charlotte-9000c.dtb
+-dtb-$(CONFIG_ARCH_HISI) += hi3660-hikey960.dtb
+-dtb-$(CONFIG_ARCH_HISI) += hi3670-hikey970.dtb
+-dtb-$(CONFIG_ARCH_HISI) += hi3798cv200-poplar.dtb
+-dtb-$(CONFIG_ARCH_HISI) += hi6220-hikey.dtb
+-dtb-$(CONFIG_ARCH_HISI) += hip05-d02.dtb
+-dtb-$(CONFIG_ARCH_HISI) += hip06-d03.dtb
+-dtb-$(CONFIG_ARCH_HISI) += hip07-d05.dtb
+diff --git a/scripts/package/builddeb b/scripts/package/builddeb
+index 3627ca227..e9c889235 100755
+--- a/scripts/package/builddeb
++++ b/scripts/package/builddeb
+@@ -48,6 +48,7 @@ install_linux_image () {
+ 		gzip "${pdir}/usr/share/doc/${pname}/config"
+ 	else
+ 		mkdir -p "${pdir}/boot"
++		cp "${pdir}/usr/lib/linux-image-${KERNELRELEASE}/hisilicon/charlotte-9000c.dtb" "${pdir}/boot/dtb-${KERNELRELEASE}"
+ 		cp System.map "${pdir}/boot/System.map-${KERNELRELEASE}"
+ 		cp ${KCONFIG_CONFIG} "${pdir}/boot/config-${KERNELRELEASE}"
+ 	fi
+-- 
+2.47.3
+

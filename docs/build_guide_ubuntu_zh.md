@@ -47,7 +47,7 @@ scripts/ci/build_kernel.sh
 3. 把配置中的固件复制到内核树 `firmware/amdgpu/`；
 4. 安装 `defconfig/charlotte_6.18_defconfig` 为 `charlotte_defconfig`，
    执行 `make charlotte_defconfig`；
-5. 构建 `Image`、`dtbs`、`modules`；
+5. 构建内核镜像、QHW-100 设备树和模块；
 6. 把产物收集到 `OUT`。
 
 默认配置以 Debian `6.18.12+deb13-arm64` 配置为基础，内建 UART、UFS、
@@ -71,7 +71,8 @@ cp defconfig/charlotte_6.18_defconfig \
    linux-6.18/arch/arm64/configs/charlotte_defconfig
 cd linux-6.18
 make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- charlotte_defconfig
-make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image dtbs modules
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" \
+    Image hisilicon/charlotte-9000c.dtb modules
 ```
 
 ## 3. 产物

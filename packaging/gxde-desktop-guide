@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+guide=/usr/share/gxde-9000c-kernel/麒麟9000C主线内核使用说明.pdf
+if command -v xdg-user-dir >/dev/null 2>&1; then
+    desktop=$(xdg-user-dir DESKTOP)
+else
+    desktop=$HOME/Desktop
+fi
+
+case $desktop in
+    /*) ;;
+    *) exit 0 ;;
+esac
+[ "$desktop" != "$HOME" ] && [ -d "$desktop" ] || exit 0
+
+destination=$desktop/${guide##*/}
+[ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 0
+
+temporary=$(mktemp -- "$desktop/.gxde-9000c-guide.XXXXXXXX")
+trap 'rm -f -- "$temporary"' EXIT
+install -m 0644 -- "$guide" "$temporary"
+if ! ln -T -- "$temporary" "$destination"; then
+    [ -e "$destination" ] || [ -L "$destination" ]
+fi

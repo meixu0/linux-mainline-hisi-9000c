@@ -60,8 +60,9 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 `radeon`/`amdgpu`，所以外接显卡在 5.10 下只能在 PCIe1 枚举，不能驱动。
 
 默认 6.18 配置（`defconfig/charlotte_6.18_defconfig`）以 Debian
-`6.18.12+deb13-arm64` 配置为基础，保留其设备与文件系统覆盖，同时关闭
-`DEBUG_INFO` / BTF、Rust 驱动和模块压缩以控制构建体积和时间。
+`6.18.12+deb13-arm64` 配置为基础。它选择海思 SoC 平台，并保留通用外设和
+文件系统支持。配置关闭了 `DEBUG_INFO` / BTF、Rust 驱动和模块压缩，以缩短
+构建时间并控制产物大小。
 `CONFIG_DRM_RADEON` 未设置，不生成 `radeon.ko`；SI/CIK 显卡由 `amdgpu`
 （`CONFIG_DRM_AMDGPU_SI` / `_CIK`）接管。Oland 走 legacy DCE，因此
 `CONFIG_DRM_AMD_DC` 未启用。
@@ -143,6 +144,7 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 ## 快速开始
 
 - 构建指南（板端 Ubuntu/Debian）：[English](build_guide_ubuntu_en.md) | [中文](build_guide_ubuntu_zh.md)
+- [GXDE OS 9000C 主线内核打包与发布方案](gxde_kernel_packaging_zh.md)
 - UFS 移植笔记：[中文](ufs_bringup_zh.md)
 - PCIe1 / FF-A / BAR 窗口：[中文](pcie1_ffa_bar_zh.md)
 - amdgpu 与 Oland 显示：[中文](amdgpu_bringup_zh.md)
@@ -154,12 +156,15 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 
 `scripts/ci/fetch_firmware.sh` 按配置准备固件，`scripts/ci/build_kernel.sh`
 在干净的 `v6.18` 上应用 `patches/*.patch`、安装
-`defconfig/charlotte_6.18_defconfig`，构建 `Image`/`dtbs`/`modules`
-并收集产物。
+`defconfig/charlotte_6.18_defconfig`，构建内核镜像、QHW-100 设备树和模块，
+再收集产物。设置 `BUILD_DEB=1` 和 `KERNEL_LOCALVERSION=-charlotte-gxde`
+时，它还会构建 image/headers 包，并调用
+`packaging/package-with-desktop-guide.sh` 加入 PDF 说明、桌面自启动、
+串口控制台参数和板级 workaround。
 
 GitHub Actions 工作流 `build-hisi-9000c-6.18` 在 `ubuntu-24.04` 上用
 `gcc-aarch64-linux-gnu` 运行同样的两个脚本，上传 `Image`、DTB、
-`System.map`、内核配置和模块压缩包。检查项和本地复现见
+`System.map`、内核配置、模块压缩包和交付 `.deb`。检查项和本地复现见
 [构建验证](build_verification_zh.md)。
 
 ## 安全注意事项

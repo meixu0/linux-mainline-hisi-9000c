@@ -24,26 +24,38 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential bison flex bc libssl-dev libelf-dev libncurses-dev \
             device-tree-compiler cpio kmod git curl xz-utils zstd \
-            gcc-aarch64-linux-gnu
+            gcc-aarch64-linux-gnu dpkg-dev debhelper fakeroot
 
       - name: Fetch GCN firmware
         env:
           FW_DIR: ${{ runner.temp }}/firmware
         run: scripts/ci/fetch_firmware.sh
 
-      - name: Build Image, DTB and modules
+      - name: Build Image, DTB, modules and delivery deb
         env:
           FW_DIR: ${{ runner.temp }}/firmware
           KERN_SRC: ${{ github.workspace }}/linux-6.18
           OUT: ${{ github.workspace }}/out
           CROSS_COMPILE: aarch64-linux-gnu-
+          KERNEL_LOCALVERSION: "-charlotte-gxde"
+          BUILD_DEB: "1"
+          KDEB_PKGVERSION: "6.18.0-1~charlotte.gxde0"
+          DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde1"
         run: scripts/ci/build_kernel.sh
 
       - name: Verify key configuration
         run: |
           cfg=linux-6.18/.config
+          platforms=$(sed -n '/^# Platform selection$/,/^# end of Platform selection$/s/^\(CONFIG_ARCH_.*=y\)$/\1/p' "$cfg")
+          test "$platforms" = 'CONFIG_ARCH_HISI=y'
           grep -q '^CONFIG_DRM_AMDGPU=y$' "$cfg"
           grep -q '^# CONFIG_DRM_RADEON is not set$' "$cfg"
+          grep -q '^CONFIG_USB_RTL8152=y$' "$cfg"
+          grep -q '^CONFIG_SATA_AHCI=y$' "$cfg"
+          for driver in DRM_NOUVEAU SND_HDA_INTEL SND_HDA_CODEC_HDMI SND_USB_AUDIO \
+                        E1000E R8169 IWLWIFI BT_HCIBTUSB USB_STORAGE; do
+            grep -q "^CONFIG_${driver}=m$" "$cfg"
+          done
           grep -q '^CONFIG_SCSI_UFSHCD=y$' "$cfg"
           grep -q '^CONFIG_SCSI_UFS_CHARLOTTE=y$' "$cfg"
           grep -q '^CONFIG_EXT4_FS=y$' "$cfg"
@@ -56,9 +68,13 @@ jobs:
 
       - name: Package modules
         run: |
+          test -n "$(ls out/debs/linux-image-*-charlotte-gxde_*_arm64.deb 2>/dev/null)" || {
+            echo "delivery deb missing" >&2
+            exit 1
+          }
           tar -C out -czf out/modules-6.18.tar.gz modules
           rm -rf out/modules
-          ls -lh out
+          ls -lh out out/debs
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

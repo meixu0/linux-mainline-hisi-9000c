@@ -65,8 +65,9 @@ but not binderfs; 6.18 uses binderfs.  The vendor kernel has no
 
 The default 6.18 configuration (`defconfig/charlotte_6.18_defconfig`) follows
 the Debian `6.18.12+deb13-arm64` configuration with the board changes below.
-It keeps the Debian device and filesystem coverage, but drops `DEBUG_INFO` /
-BTF, Rust drivers and module compression to keep the build small and fast.
+It selects the HiSilicon SoC platform and retains general-purpose peripheral
+and filesystem support. It drops `DEBUG_INFO` / BTF, Rust drivers and module
+compression to keep the build small and fast.
 `CONFIG_DRM_RADEON` is not set, so `radeon.ko` is not built; SI/CIK ASICs are
 handled by `amdgpu` (`CONFIG_DRM_AMDGPU_SI` / `_CIK`).  `CONFIG_DRM_AMD_DC`
 is off because the Oland board uses the legacy DCE path.
@@ -164,11 +165,14 @@ checkout can build the same image.  See [firmware/README.md](firmware/README.md)
 `scripts/ci/fetch_firmware.sh` populates the configured firmware list and
 `scripts/ci/build_kernel.sh` applies `patches/*.patch` to a clean `v6.18`,
 installs `defconfig/charlotte_6.18_defconfig`, builds
-`Image`/`dtbs`/`modules` and collects the artifacts.
+`Image`, `hisilicon/charlotte-9000c.dtb` and `modules`, then collects the artifacts.
+With `BUILD_DEB=1` and `KERNEL_LOCALVERSION=-charlotte-gxde` it also builds the
+image/headers packages and runs `packaging/package-with-desktop-guide.sh` to add
+the PDF guide, desktop autostart, UART console settings and board workarounds.
 
 The GitHub Actions workflow `build-hisi-9000c-6.18` runs the same two scripts
 on `ubuntu-24.04` with `gcc-aarch64-linux-gnu`, and uploads the `Image`, DTB,
-`System.map`, kernel config and a modules tarball.  See
+`System.map`, kernel config, a modules tarball and the delivery `.deb`.  See
 [中文](docs/build_verification_zh.md) for the checks and local reproduction.
 
 ## Safety notes

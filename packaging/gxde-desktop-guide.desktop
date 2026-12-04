@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kirin 9000C kernel guide
+Name[zh_CN]=麒麟 9000C 主线内核使用说明
+Exec=/usr/lib/gxde-9000c-kernel/desktop-guide
+TryExec=/usr/lib/gxde-9000c-kernel/desktop-guide
+Terminal=false
+NoDisplay=true

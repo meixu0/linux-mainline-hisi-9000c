@@ -1,8 +1,13 @@
 # packaging/
 
-The image/package pipeline of `linux-gaokun-buildbot` is not reproduced here
-yet: the board still boots the vendor 5.10 rootfs and 6.18 is installed by hand
-as a one-shot GRUB entry.
+The 6.18 image package is built with `make bindeb-pkg` from the repository
+defconfig and patch series.  `package-with-desktop-guide.sh` adds the PDF
+guide, the desktop autostart entry, the UART console settings
+(`gxde-charlotte-serial.cfg`) and the QHW-100 board workarounds
+(`gxde-charlotte-board.cfg`) to the image package.
+
+See the [GXDE OS APT packaging and release plan (Chinese)](../docs/gxde_kernel_packaging_zh.md)
+for the optional 9000C mainline kernel.
 
 ## Vendor reference kernel
 

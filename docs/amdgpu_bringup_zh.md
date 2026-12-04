@@ -72,6 +72,37 @@ CONFIG_EXTRA_FIRMWARE_DIR="firmware"
 窗口大小、`aper_base` 和 `visible_vram_size` 是按本板 Oland 调好的，
 不是通用值。
 
+### 4.1 用户态 BO 反复迁移的根治方向
+
+`0012` 的 mmap/fault 迁移是 workaround，不是终点。只要同一个 BO 既被
+CPU 写、又被 scanout 使用，就可能出现 VRAM→GTT→VRAM 的往返：任务栏
+时钟每秒更新一次 tips label，就会让 `gxde-wlcom` 每秒 mmap 一次
+2 MiB BO，串口表现为 `amdgpu_gem_bo_move_to_gtt_locked` 每秒一次，
+同时伴随 PCIe AER correctable 错误和画面闪烁。要根治，目标是让 CPU
+访问的 BO **永久留在 GTT**，不再被 promote 回 VRAM。可选方案：
+
+1. **sticky GTT placement**：对 charlotte（`[1002:6611]`）上非 pinned、
+   带 CPU 访问需求的 BO，在 `amdgpu_gem_object_create` /
+   `amdgpu_bo_validate` 阶段强制 `AMDGPU_GEM_DOMAIN_GTT`，并在后续
+   validate 中禁止加回 `AMDGPU_GEM_DOMAIN_VRAM`。scanout/fbdev 的
+   pinned BO 仍单独留在 VRAM。这是最小改动，但如果该 BO 同时被
+   scanout 使用，仍会被 pin 回 VRAM。
+2. **允许 GTT scanout**：在 `amdgpu_display_supported_domains()` /
+   framebuffer 初始化里对 charlotte 增加 `AMDGPU_GEM_DOMAIN_GTT`，
+   让 compositor 的 shm BO 可以直接从 GTT 扫描输出。需要实测 SI/DCE
+   6.0 的 GPUVM/GTT scanout 是否稳定；如果可用，这是最干净的根本
+   方案，代价是 scanout 走系统内存带宽。
+3. **GTT staging + GPU blit**：scanout BO 继续放 VRAM；CPU 只写持久的
+   GTT staging buffer，再由 GPU blit 到 VRAM scanout buffer。这样 CPU
+   永远不 mmap VRAM BO，兼容性最好，但需要在合成器
+   （`gxde-wlcom`/wlroots）或 amdgpu 里增加一条 copy 路径。
+
+优先顺序建议：先做 1 的 sticky GTT placement，再做 2 的 GTT scanout
+可行性验证；如果 SI/DCE 6.0 不能稳定从 GTT scanout，就用 3 的
+GTT staging + GPU blit。三条路线的目标一致：CPU 访问的 BO **永久留在
+GTT**，不再被搬回 VRAM。这样 2 MiB 的 dock buffer 不会每秒 VRAM↔GTT
+往返，任务栏 1 秒刷新也不会再引起闪屏。
+
 ## 5. 常见 GCN 卡与固件
 
 `CONFIG_EXTRA_FIRMWARE` 已内嵌 253 个文件（约 17 MiB），覆盖：

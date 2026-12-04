@@ -50,7 +50,7 @@ The script:
 3. copies the configured firmware into `firmware/amdgpu/` in the kernel tree;
 4. installs `defconfig/charlotte_6.18_defconfig` as `charlotte_defconfig` and
    runs `make charlotte_defconfig`;
-5. builds `Image`, `dtbs` and `modules`;
+5. builds `Image`, the QHW-100 device tree and `modules`;
 6. collects artifacts into `OUT`.
 
 The default configuration is based on the Debian `6.18.12+deb13-arm64`
@@ -75,7 +75,8 @@ cp defconfig/charlotte_6.18_defconfig \
    linux-6.18/arch/arm64/configs/charlotte_defconfig
 cd linux-6.18
 make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- charlotte_defconfig
-make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image dtbs modules
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" \
+    Image hisilicon/charlotte-9000c.dtb modules
 ```
 
 ## 3. Artifacts

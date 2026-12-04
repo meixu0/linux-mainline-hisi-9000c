@@ -26,17 +26,21 @@ Baseline: upstream `v6.18`. Apply in order with `git am`.
 | 0019 | drm/amdgpu: charlotte final VRAM, GART, CSB and ring fixes | GPU |
 | 0020 | pci: dwc: charlotte fix inbound DMA windows and BAR0 relocation | PCIe |
 | 0021 | usb: dwc3: of-simple: add hisilicon,dwc3-usb compatible | USB |
+| 0022 | gxde: build only charlotte DTB and install it at /boot | packaging |
 
 ## Status
 
-0001-0021 are functional and are the exact series built by CI from a clean
+0001-0022 are functional and are the exact series built by CI from a clean
 `v6.18` with `defconfig/charlotte_6.18_defconfig`.  That configuration follows
 Debian `6.18.12+deb13-arm64` with the board overrides: amdgpu built in,
 `CONFIG_DRM_RADEON` off, UFS / KVM / namespaces / binderfs and the common
 filesystems built in, and 253 common GCN firmware files embedded through
-`CONFIG_EXTRA_FIRMWARE`.  The resulting kernel reports
-`6.18.0-charlotte-parity`.  The build tree adds a `+` suffix, so the tested
-board and CI images report `6.18.0-charlotte-parity+`.
+`CONFIG_EXTRA_FIRMWARE`.  The local default builds
+`6.18.0-charlotte-parity`; the delivery CI sets
+`KERNEL_LOCALVERSION=-charlotte-gxde` and exports an empty `LOCALVERSION` to
+avoid the dirty-tree `+` suffix, so the image package reports
+`6.18.0-charlotte-gxde`.  Patch 0022 keeps only the Charlotte DTB in the
+Hisilicon DTB target and installs it as `/boot/dtb-<kernelrelease>` for GRUB.
 
 PCIe1 (the external x1 slot) trains, enumerates
 and gives the card a 256 MiB BAR0; on this board BAR0 is relocated to bus
@@ -90,7 +94,7 @@ git am /path/to/patches/*.patch
 ```
 
 The series has been verified with `git am` on a clean `v6.18` checkout: all
-twenty-one commits replay without conflicts.
+twenty-two commits replay without conflicts.
 
 ## Notes
 

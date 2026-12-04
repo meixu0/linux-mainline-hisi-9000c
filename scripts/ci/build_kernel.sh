@@ -8,6 +8,11 @@
 #   ARCH            kernel arch                    (default: arm64)
 #   CROSS_COMPILE   toolchain prefix               (default: empty, native)
 #   JOBS            parallel build jobs            (default: nproc)
+#   KERNEL_LOCALVERSION  CONFIG_LOCALVERSION override (e.g. -charlotte-gxde)
+#   BUILD_DEB       1 to also build the image/headers deb and the delivery
+#                   overlay with the PDF guide, UART and board settings
+#   KDEB_PKGVERSION base Debian version            (default: 6.18.0-1~charlotte.gxde0)
+#   DEB_FINAL_VERSION delivery overlay version     (default: 6.18.0-1~charlotte.gxde1)
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -17,6 +22,14 @@ OUT="${OUT:-$PWD/charlotte-out}"
 ARCH="${ARCH:-arm64}"
 CROSS_COMPILE="${CROSS_COMPILE:-}"
 JOBS="${JOBS:-$(nproc)}"
+KERNEL_LOCALVERSION="${KERNEL_LOCALVERSION:-}"
+BUILD_DEB="${BUILD_DEB:-0}"
+KDEB_PKGVERSION="${KDEB_PKGVERSION:-6.18.0-1~charlotte.gxde0}"
+DEB_FINAL_VERSION="${DEB_FINAL_VERSION:-6.18.0-1~charlotte.gxde1}"
+if [[ "$BUILD_DEB" = "1" && -z "$KERNEL_LOCALVERSION" ]]; then
+  KERNEL_LOCALVERSION="-charlotte-gxde"
+fi
+export ARCH CROSS_COMPILE
 
 mkdir -p "$OUT"
 
@@ -55,8 +68,18 @@ mkdir -p arch/arm64/configs
 cp "$REPO_DIR/defconfig/charlotte_6.18_defconfig" arch/arm64/configs/charlotte_defconfig
 make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" charlotte_defconfig
 
+if [[ -n "$KERNEL_LOCALVERSION" ]]; then
+  echo "==> setting CONFIG_LOCALVERSION=$KERNEL_LOCALVERSION"
+  scripts/config --set-str LOCALVERSION "$KERNEL_LOCALVERSION"
+  make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
+fi
+# Keep the release suffix from CONFIG_LOCALVERSION; do not append the
+# setlocalversion "+" for a dirty tree (firmware staging makes it dirty).
+export LOCALVERSION=
+
 echo "==> building (jobs=$JOBS)"
-make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" Image dtbs modules
+make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" \
+     Image hisilicon/charlotte-9000c.dtb modules
 
 echo "==> collecting artifacts into $OUT"
 cp arch/arm64/boot/Image "$OUT/Image"
@@ -66,5 +89,28 @@ cp .config "$OUT/config-6.18-charlotte"
 make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
      INSTALL_MOD_PATH="$OUT/modules" modules_install
 
+if [[ "$BUILD_DEB" = "1" ]]; then
+  echo "==> building Debian packages (base $KDEB_PKGVERSION)"
+  export KDEB_PKGVERSION
+  make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" bindeb-pkg \
+       KDEB_PKGVERSION="$KDEB_PKGVERSION"
+  mkdir -p "$OUT/debs"
+  cp ../linux-image-*.deb ../linux-headers-*.deb "$OUT/debs/"
+  cp ../linux-libc-dev-*.deb "$OUT/debs/" 2>/dev/null || true
+  image_deb=$(ls -1 "$OUT/debs"/linux-image-*_"${KDEB_PKGVERSION#*:}"_arm64.deb 2>/dev/null | head -1)
+  test -n "$image_deb"
+  case "$(basename "$image_deb")" in
+    linux-image-*-charlotte-gxde*) ;;
+    *)
+      echo "ERROR: unexpected image package $image_deb; set KERNEL_LOCALVERSION=-charlotte-gxde" >&2
+      exit 1
+      ;;
+  esac
+  echo "==> delivery overlay $DEB_FINAL_VERSION"
+  bash "$REPO_DIR/packaging/package-with-desktop-guide.sh" \
+       "$image_deb" "$DEB_FINAL_VERSION" "$OUT/debs"
+fi
+
 echo "done:"
 ls -l "$OUT"/Image "$OUT"/charlotte-9000c.dtb
+[[ "$BUILD_DEB" = "1" ]] && ls -l "$OUT"/debs/*.deb
