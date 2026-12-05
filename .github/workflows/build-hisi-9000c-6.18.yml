@@ -42,6 +42,10 @@ jobs:
           BUILD_DEB: "1"
           KDEB_PKGVERSION: "6.18.0-1~charlotte.gxde5"
           DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde6"
+          # Cross-building an arm64 deb on an amd64 runner: the toolchain and
+          # build dependencies are installed above, so skip the target-arch
+          # libssl-dev:arm64 check in dpkg-buildpackage.
+          DPKG_FLAGS: "-d"
         run: scripts/ci/build_kernel.sh
 
       - name: Verify key configuration
