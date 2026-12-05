@@ -24,7 +24,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential bison flex bc libssl-dev libelf-dev libdw-dev \
             libncurses-dev device-tree-compiler cpio kmod git curl xz-utils zstd \
-            gcc-aarch64-linux-gnu dpkg-dev debhelper fakeroot
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+            dpkg-dev debhelper fakeroot
 
       - name: Fetch GCN firmware
         env:
