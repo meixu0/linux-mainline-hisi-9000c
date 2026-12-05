@@ -39,8 +39,8 @@ jobs:
           CROSS_COMPILE: aarch64-linux-gnu-
           KERNEL_LOCALVERSION: "-charlotte-gxde"
           BUILD_DEB: "1"
-          KDEB_PKGVERSION: "6.18.0-1~charlotte.gxde0"
-          DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde1"
+          KDEB_PKGVERSION: "6.18.0-1~charlotte.gxde2"
+          DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde3"
         run: scripts/ci/build_kernel.sh
 
       - name: Verify key configuration

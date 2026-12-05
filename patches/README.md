@@ -27,10 +27,11 @@ Baseline: upstream `v6.18`. Apply in order with `git am`.
 | 0020 | pci: dwc: charlotte fix inbound DMA windows and BAR0 relocation | PCIe |
 | 0021 | usb: dwc3: of-simple: add hisilicon,dwc3-usb compatible | USB |
 | 0022 | gxde: build only charlotte DTB and install it at /boot | packaging |
+| 0023 | drm/amdgpu: keep CPU-accessed charlotte BOs in GTT | GPU |
 
 ## Status
 
-0001-0022 are functional and are the exact series built by CI from a clean
+0001-0023 are functional and are the exact series built by CI from a clean
 `v6.18` with `defconfig/charlotte_6.18_defconfig`.  That configuration follows
 Debian `6.18.12+deb13-arm64` with the board overrides: amdgpu built in,
 `CONFIG_DRM_RADEON` off, UFS / KVM / namespaces / binderfs and the common
@@ -93,8 +94,14 @@ cd linux-6.18
 git am /path/to/patches/*.patch
 ```
 
+Patch 0023 makes the GTT placement sticky for CPU-accessed user BOs on
+charlotte: `CPU_ACCESS_REQUIRED` objects start in GTT, the VRAM bit is
+removed from allowed/preferred domains after a mmap/fault move, and the
+display code permits a GTT scanout BO.  This is the final delivery-tree
+state (`a47108610`).
+
 The series has been verified with `git am` on a clean `v6.18` checkout: all
-twenty-two commits replay without conflicts.
+twenty-three commits replay without conflicts.
 
 ## Notes
 
