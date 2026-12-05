@@ -35,11 +35,11 @@ scripts/ci/build_kernel.sh
 
 ## 3. CI 流程
 
-工作流在 `ubuntu-24.04` 上：
+工作流在 GitHub 托管的原生 arm64 runner `ubuntu-24.04-arm` 上：
 
-1. 安装 `gcc-aarch64-linux-gnu`、`bison`、`flex`、`bc`、`libssl-dev`、
-   `libelf-dev`、`libdw-dev`、`dtc`、`curl`、`xz-utils`、`zstd` 以及
-   `dpkg-dev` / `debhelper` / `fakeroot` 等依赖；
+1. 安装 `build-essential`、`gcc-aarch64-linux-gnu`、`bison`、`flex`、`bc`、
+   `libssl-dev`、`libelf-dev`、`libdw-dev`、`dtc`、`curl`、`xz-utils`、
+   `zstd` 以及 `dpkg-dev` / `debhelper` / `fakeroot` 等依赖；
 2. 运行 `fetch_firmware.sh`；
 3. 运行 `build_kernel.sh`，从 `v6.18.66` 开始 `git am` 全部补丁；
 4. 校验关键配置：`amdgpu` 内建、`radeon` 未设置、`CONFIG_DRM_AMD_DC` 未启用、

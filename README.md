@@ -174,9 +174,10 @@ image/headers packages and runs `packaging/package-with-desktop-guide.sh` to add
 the PDF guide, desktop autostart, UART console settings and board workarounds.
 
 The GitHub Actions workflow `build-hisi-9000c-6.18` runs the same two scripts
-on `ubuntu-24.04` with `gcc-aarch64-linux-gnu`, and uploads the `Image`, DTB,
-`System.map`, kernel config, a modules tarball and the delivery `.deb`.  See
-[中文](docs/build_verification_zh.md) for the checks and local reproduction.
+natively on the GitHub-hosted arm64 runner `ubuntu-24.04-arm`, and uploads the
+`Image`, DTB, `System.map`, kernel config, a modules tarball and the delivery
+`.deb`.  See [中文](docs/build_verification_zh.md) for the checks and local
+reproduction.
 
 ## Safety notes
 

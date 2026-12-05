@@ -168,8 +168,8 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 `packaging/package-with-desktop-guide.sh` 加入 PDF 说明、桌面自启动、
 串口控制台参数和板级 workaround。
 
-GitHub Actions 工作流 `build-hisi-9000c-6.18` 在 `ubuntu-24.04` 上用
-`gcc-aarch64-linux-gnu` 运行同样的两个脚本，上传 `Image`、DTB、
+GitHub Actions 工作流 `build-hisi-9000c-6.18` 在 GitHub 托管的原生 arm64
+runner `ubuntu-24.04-arm` 上运行同样的两个脚本，上传 `Image`、DTB、
 `System.map`、内核配置、模块压缩包和交付 `.deb`。检查项和本地复现见
 [构建验证](build_verification_zh.md)。
 

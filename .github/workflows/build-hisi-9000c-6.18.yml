@@ -12,19 +12,19 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install cross toolchain and build dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential bison flex bc libssl-dev libelf-dev libdw-dev \
             libncurses-dev device-tree-compiler cpio kmod git curl xz-utils zstd \
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+            gcc-aarch64-linux-gnu python3 rsync \
             dpkg-dev debhelper fakeroot
 
       - name: Fetch GCN firmware
@@ -37,16 +37,11 @@ jobs:
           FW_DIR: ${{ runner.temp }}/firmware
           KERN_SRC: ${{ github.workspace }}/linux-6.18
           OUT: ${{ github.workspace }}/out
-          CROSS_COMPILE: aarch64-linux-gnu-
           KERNEL_TAG: "v6.18.66"
           KERNEL_LOCALVERSION: "-charlotte-gxde"
           BUILD_DEB: "1"
           KDEB_PKGVERSION: "6.18.0-1~charlotte.gxde5"
           DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde6"
-          # Cross-building an arm64 deb on an amd64 runner: the toolchain and
-          # build dependencies are installed above, so skip the target-arch
-          # libssl-dev:arm64 check in dpkg-buildpackage.
-          DPKG_FLAGS: "-d"
         run: scripts/ci/build_kernel.sh
 
       - name: Verify key configuration
