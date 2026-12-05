@@ -22,8 +22,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential bison flex bc libssl-dev libelf-dev libncurses-dev \
-            device-tree-compiler cpio kmod git curl xz-utils zstd \
+            build-essential bison flex bc libssl-dev libelf-dev libdw-dev \
+            libncurses-dev device-tree-compiler cpio kmod git curl xz-utils zstd \
             gcc-aarch64-linux-gnu dpkg-dev debhelper fakeroot
 
       - name: Fetch GCN firmware
@@ -37,10 +37,11 @@ jobs:
           KERN_SRC: ${{ github.workspace }}/linux-6.18
           OUT: ${{ github.workspace }}/out
           CROSS_COMPILE: aarch64-linux-gnu-
+          KERNEL_TAG: "v6.18.66"
           KERNEL_LOCALVERSION: "-charlotte-gxde"
           BUILD_DEB: "1"
-          KDEB_PKGVERSION: "6.18.0-1~charlotte.gxde2"
-          DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde3"
+          KDEB_PKGVERSION: "6.18.0-1~charlotte.gxde5"
+          DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde6"
         run: scripts/ci/build_kernel.sh
 
       - name: Verify key configuration
@@ -64,7 +65,31 @@ jobs:
           grep -q '^CONFIG_ANDROID_BINDERFS=y$' "$cfg"
           test "$(grep -o 'amdgpu/[^ ]*\.bin' "$cfg" | wc -l)" -eq 253
           test "$(find linux-6.18/firmware/amdgpu -name '*.bin' | wc -l)" -eq 253
+          # Working display configuration: legacy DCE, 250 Hz, lazy preempt.
+          grep -q '^CONFIG_HZ=250$' "$cfg"
+          grep -q '^CONFIG_PREEMPT_LAZY=y$' "$cfg"
+          grep -q '^# CONFIG_DRM_AMD_DC is not set$' "$cfg"
+          # Patch 0023 was dropped: it allowed a GTT scanout BO and caused
+          # interlaced flicker on the Oland DCE. Keep the scanout BO in VRAM.
+          ! grep -q '0x6611' linux-6.18/drivers/gpu/drm/amd/amdgpu/amdgpu_display.c
           echo "configuration checks passed"
+
+      - name: Verify delivery deb payload
+        env:
+          DEB_FINAL_VERSION: "6.18.0-1~charlotte.gxde6"
+        run: |
+          deb=$(ls out/debs/linux-image-*_"$DEB_FINAL_VERSION"_arm64.deb | head -1)
+          test -n "$deb"
+          rm -rf /tmp/debroot
+          dpkg-deb -R "$deb" /tmp/debroot
+          grep -q 'console=ttyHW0,115200n8' /tmp/debroot/etc/default/grub.d/zz-*-serial.cfg
+          grep -q 'earlycon=uart_v500,0xff894000' /tmp/debroot/etc/default/grub.d/zz-*-serial.cfg
+          grep -q 'amdgpu.si_support=1' /tmp/debroot/etc/default/grub.d/zz-*-board.cfg
+          grep -q 'GRUB_TOP_LEVEL' /tmp/debroot/etc/default/grub.d/zz-*-default.cfg
+          test -f /tmp/debroot/usr/share/gxde-9000c-kernel/gxde-without-hisi-shim.desktop
+          test -f /tmp/debroot/usr/share/gxde-9000c-kernel/startgxde_wlcom_mainline
+          dpkg-deb -f "$deb" Depends | grep -q 'initramfs-tools'
+          echo "delivery deb payload checks passed"
 
       - name: Package modules
         run: |

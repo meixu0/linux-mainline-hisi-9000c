@@ -3,8 +3,23 @@
 The 6.18 image package is built with `make bindeb-pkg` from the repository
 defconfig and patch series.  `package-with-desktop-guide.sh` adds the PDF
 guide, the desktop autostart entry, the UART console settings
-(`gxde-charlotte-serial.cfg`) and the QHW-100 board workarounds
-(`gxde-charlotte-board.cfg`) to the image package.
+(`gxde-charlotte-serial.cfg`), the QHW-100 board workarounds
+(`gxde-charlotte-board.cfg`) and the default-boot policy
+(`gxde-charlotte-default-kernel.cfg`) to the image package.
+
+The default-boot policy sets `GRUB_DISABLE_SUBMENU=true` and pins a 5.10
+kernel with `GRUB_TOP_LEVEL`, so the new 6.18 kernel appears as a normal
+top-level GRUB entry while the vendor 5.10 kernel stays the default.  The
+package also ships `gxde-update-grub-fallback` as a last-resort
+`/etc/kernel/postinst.d/` hook for systems without the distro's
+`zz-update-grub`.
+
+When `gxde-wlcom` is installed, the postinst also adds a
+`gxde-without-hisi-shim` Wayland session.  Its launcher runs `gxde-wlcom`
+directly and strips the 9000c BSP GPU shim environment
+(`LD_PRELOAD`, `LD_LIBRARY_PATH`, `WLR_XWAYLAND`, ...), so the mainline
+kernel uses the normal DRM/amdgpu stack.  The session is only added while
+`gxde-wlcom` is present and is removed by the package postrm.
 
 See the [GXDE OS APT packaging and release plan (Chinese)](../docs/gxde_kernel_packaging_zh.md)
 for the optional 9000C mainline kernel.

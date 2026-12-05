@@ -6,7 +6,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-KERNEL_TAG="${KERNEL_TAG:-v6.18}"
+KERNEL_TAG="${KERNEL_TAG:-v6.18.66}"
 KERN_SRC="${KERN_SRC:-$HOME/charlotte/linux-6.18}"
 OUT="${OUT:-$HOME/charlotte/out}"
 
@@ -29,7 +29,8 @@ if [[ "$answer" =~ ^([yY][eE][sS]|[yY])$ ]]; then
     ubuntu|debian)
       sudo apt-get update
       sudo apt-get install -y build-essential bison flex bc libssl-dev \
-        libelf-dev device-tree-compiler cpio kmod git
+        libelf-dev libdw-dev device-tree-compiler cpio kmod git \
+        dpkg-dev debhelper fakeroot
       ;;
     fedora)
       sudo dnf install -y gcc make bison flex bc openssl-devel elfutils-libelf-devel \

@@ -6,12 +6,14 @@
 Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工具集。
 
 厂商 5.10 内核（`5.10.97-38-9000c`）保持为默认；6.18 是独立的一次性测试镜像。
+当前跑通的构建、启动参数和打包方式见
+[已验证的构建、启动参数与打包方式](verified_config_zh.md)。
 
 ## 包含内容
 
 ### 仓库结构
 
-- `patches/`：6.18 内核补丁系列（`git am` 可直接应用，基线为 `v6.18`）
+- `patches/`：6.18 内核补丁系列（`git am` 可直接应用，基线为 `v6.18.66`）
 - `defconfig/`：6.18 构建与 CI 使用的内核配置
 - `drivers/`：补丁系列新增/修改的驱动源码本地镜像
 - `dts/`：补丁系列使用的板级 DTS/DTSI 本地镜像
@@ -19,7 +21,7 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 - `firmware/`：固件说明（amdgpu 的常见 GCN 固件集，用于 `CONFIG_EXTRA_FIRMWARE`）
 - `tools/`：板端辅助工具（MMIO 诊断）
 - `scripts/ci/`：非交互式固件获取与内核构建脚本
-- `.github/workflows/`：从干净 `v6.18` 构建同一内核的 CI
+- `.github/workflows/`：从干净 `v6.18.66` 构建同一内核的 CI
 
 ### 功能状态
 
@@ -54,8 +56,8 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 | binder / binderfs                | 5.10          | 6.18                |
 | 常见文件系统                        | 5.10          | 6.18                |
 
-`5.10` = 厂商内核 `5.10.97-38-9000c`；`6.18` = 上游 v6.18 加本仓库补丁系列
-（仅上游 v6.18 没有这块板的支持）；`—` = 无驱动或尚未实现。厂商内核提供
+`5.10` = 厂商内核 `5.10.97-38-9000c`；`6.18` = 上游 v6.18.66 加本仓库补丁系列
+（仅上游 v6.18.66 没有这块板的支持）；`—` = 无驱动或尚未实现。厂商内核提供
 `/dev/binder` 但没有 binderfs；6.18 使用 binderfs。厂商内核未编入
 `radeon`/`amdgpu`，所以外接显卡在 5.10 下只能在 PCIe1 枚举，不能驱动。
 
@@ -88,7 +90,7 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 **不要**参考 `hi3660`/`hi3670`：Kirin 9000C 的 UFS/PCIe/时钟模块与它们不同。
 
 - `0001`：加入 QHW-100（charlotte）板级 DTS 和 SoC 骨架
-- `0002`：加入 `uart_v500` 串口控制台驱动（可交互）
+- `0002`：加入 `uart_v500` 串口驱动；默认配置只启用 earlycon 输出，`ttyHW0` 交互登录需要另开 `CONFIG_SERIAL_UART_V500`
 - `0003`：加入只读的 DSS 电源探测驱动（显示侦察用）
 - `0004`：为主线 UFS core 增加 HUF S 每核队列支持
 - `0005`：加入 `ufshcd-charlotte` 变体驱动
@@ -108,6 +110,9 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 - `0019`：整理 amdgpu 最终 VRAM/GART/CSB/ring 修复
 - `0020`：修正 PCIe1 inbound iATU 窗口与 BAR0 relocation
 - `0021`：`dwc3-of-simple` 增加 `hisilicon,dwc3-usb`
+- `0022`：只构建 Charlotte DTB，并安装到 `/boot/dtb-<kernelrelease>`
+
+`0023`（把 CPU 访问的 BO 固定在 GTT）已移除：它允许 scanout BO 使用 GTT，Oland DCE 在绘制时会 underflow，表现为隔行闪屏。
 
 ### GPU 固件
 
@@ -122,7 +127,7 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 ### 已知问题
 
 - 56 MiB 窗口、BAR0 relocation 和 GTT 策略都是按本板的 Oland 卡调的；
-  其他 GCN 卡仍需要各自的 PCIe 窗口、BAR 和供电适配，见
+  其他 GCN 卡要各自适配 PCIe 窗口、BAR 和供电，见
   [amdgpu_bringup_zh.md](amdgpu_bringup_zh.md)。
 - `CONFIG_DRM_AMD_DC` 为 legacy Oland 关闭；Polaris/Vega 通常需要重新
   启用 DC（以及 `AMD_DC_FP`）才能正常显示。
@@ -143,6 +148,7 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 
 ## 快速开始
 
+- 已验证配置：[中文](verified_config_zh.md)
 - 构建指南（板端 Ubuntu/Debian）：[English](build_guide_ubuntu_en.md) | [中文](build_guide_ubuntu_zh.md)
 - [GXDE OS 9000C 主线内核打包与发布方案](gxde_kernel_packaging_zh.md)
 - UFS 移植笔记：[中文](ufs_bringup_zh.md)
@@ -155,7 +161,7 @@ Linux 6.18 主线移植：构建脚本、补丁、内核配置、设备树和工
 ## 构建与 CI
 
 `scripts/ci/fetch_firmware.sh` 按配置准备固件，`scripts/ci/build_kernel.sh`
-在干净的 `v6.18` 上应用 `patches/*.patch`、安装
+在干净的 `v6.18.66` 上应用 `patches/*.patch`、安装
 `defconfig/charlotte_6.18_defconfig`，构建内核镜像、QHW-100 设备树和模块，
 再收集产物。设置 `BUILD_DEB=1` 和 `KERNEL_LOCALVERSION=-charlotte-gxde`
 时，它还会构建 image/headers 包，并调用

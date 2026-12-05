@@ -6,6 +6,9 @@ The commands below run from the repository root.  Native builds on the board
 (aarch64, 8c12t / 12 logical CPUs) and cross builds on an x86_64 host both
 work; only `CROSS_COMPILE` changes.
 
+The verified build configuration, command line and packaging steps are in
+[verified_config_zh.md](verified_config_zh.md) (Chinese).
+
 ## 0. Prerequisites
 
 ```sh
@@ -14,6 +17,8 @@ sudo apt-get install -y build-essential bison flex bc libssl-dev libelf-dev \
     libncurses-dev device-tree-compiler cpio kmod git curl xz-utils zstd
 # cross build only:
 sudo apt-get install -y gcc-aarch64-linux-gnu
+# deb packaging (BUILD_DEB=1) only:
+sudo apt-get install -y dpkg-dev debhelper fakeroot libdw-dev
 ```
 
 ## 1. Prepare the GPU firmware
@@ -45,8 +50,8 @@ scripts/ci/build_kernel.sh
 
 The script:
 
-1. clones upstream `v6.18` (`KERNEL_TAG`, shallow) if `KERN_SRC` is absent;
-2. applies `patches/*.patch` (`0001` .. `0021`) with `git am`;
+1. clones upstream `v6.18.66` (`KERNEL_TAG`, shallow) if `KERN_SRC` is absent;
+2. applies `patches/*.patch` (`0001` .. `0022`) with `git am`;
 3. copies the configured firmware into `firmware/amdgpu/` in the kernel tree;
 4. installs `defconfig/charlotte_6.18_defconfig` as `charlotte_defconfig` and
    runs `make charlotte_defconfig`;
@@ -61,8 +66,8 @@ embeds the GCN firmware.
 ### Manual equivalent
 
 ```sh
-git clone --depth 1 --branch v6.18 \
-    https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-6.18
+git clone --depth 1 --branch v6.18.66 \
+    https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux linux-6.18
 cd linux-6.18
 git am /path/to/linux-mainline-hisi-9000c/patches/*.patch
 cd ..

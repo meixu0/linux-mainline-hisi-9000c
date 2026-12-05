@@ -1,0 +1,49 @@
+#!/bin/bash
+# Start the GXDE gxde-wlcom session without the 9000c BSP GPU shim.
+#
+# The 9000c image's /usr/bin/startgxde_wlcom redirects to
+# /usr/bin/startgxde_wlcom_9000c when uname -r contains "9000c".  That
+# launcher injects the vendor hisi EGL/GBM libraries and the
+# libhisi_gbm_shim.so preload, which only match the vendor 5.10 driver.
+#
+# This session always runs gxde-wlcom directly and strips the shim
+# environment, so it works with the mainline kernel and its DRM/amdgpu driver.
+set -e
+
+# Load the user's locale the same way /usr/bin/startgxde_wlcom does.
+locale_config="${XDG_CONFIG_HOME:-$HOME/.config}/locale.conf"
+if [ -r "$locale_config" ]; then
+    unset LANG LANGUAGE LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE \
+        LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE \
+        LC_MEASUREMENT LC_IDENTIFICATION
+    set -a
+    # shellcheck source=/dev/null
+    . "$locale_config"
+    set +a
+fi
+unset locale_config
+
+export PATH=$PATH:/sbin
+export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP=GXDE
+export DDE_CURRENT_COMPOSITOR=GXWM
+export KYWC_USE_LAYOUT_MANAGER=1
+unset QT_QPA_PLATFORM
+export QT_QPA_PLATFORM=wayland
+unset DTK2_XWAYLAND
+
+if [ -z "$LIBSEAT_BACKEND" ] && [ -n "$XDG_SESSION_ID" ] && [ -d /run/systemd/seats ]; then
+    export LIBSEAT_BACKEND=logind
+fi
+
+# Strip the BSP GPU shim environment set by startgxde_wlcom_9000c.
+unset LD_PRELOAD
+unset LD_LIBRARY_PATH
+unset WLR_XWAYLAND
+unset WLR_EGL_NO_MODIFIERS
+unset KYWC_EGL_NO_MODIFIERS
+unset DISPLAY
+unset WAYLAND_DISPLAY
+unset WAYLAND_SOCKET
+
+exec /usr/bin/gxde-wlcom -s /usr/bin/startdde "$@"

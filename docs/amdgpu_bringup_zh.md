@@ -1,7 +1,7 @@
 # amdgpu 与 Oland 显示
 
 - 平台：QHW-100（Kirin 9000C）+ PCIe1 上的 AMD Oland `[1002:6611]`
-- 内核：主线 6.18 + `patches/0001`–`0021`
+- 内核：主线 6.18 + `patches/0001`–`0022`
 - 状态：amdgpu 接管显卡，DVI-I 输出可用；GNOME Wayland、X11 GNOME 和
   Weston 均已验证
 
@@ -116,6 +116,9 @@ firmware load，不解决下面这些板级问题。
   `vblank_mode=0` 可解除限制。
 - GPU DPM 正常：`low` = 300/300 MHz，`high` = 825/1000 MHz，`auto`
   随负载升降；`amdgpu_pm_info` 的值以 10 kHz 为单位。
+- 补丁 0023 已从系列删除。它允许 scanout BO 落在 GTT，Oland DCE 在绘制时
+  会 underflow，产生隔行闪屏。删除后 scanout BO 留在 VRAM；同一个内核换到
+  flakewm 会话，闪屏消失，`gxde-wlcom` 会话仍会有很轻的闪。
 - `ttm_bo_release` 的零计数告警在近期的 Wayland/Xwayland 测试中未
   复现，保留为 X11/DDX 观察项。
 

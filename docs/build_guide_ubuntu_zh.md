@@ -5,6 +5,9 @@
 下面的命令都在仓库根目录执行。板端原生编译（aarch64，8c12t / 12 个逻辑
 CPU）和 x86_64 主机交叉编译都可以，区别只是 `CROSS_COMPILE`。
 
+当前已验证的构建、启动参数和打包方式见
+[已验证的构建、启动参数与打包方式](verified_config_zh.md)。
+
 ## 0. 依赖
 
 ```sh
@@ -13,6 +16,8 @@ sudo apt-get install -y build-essential bison flex bc libssl-dev libelf-dev \
     libncurses-dev device-tree-compiler cpio kmod git curl xz-utils zstd
 # 交叉编译时再加：
 sudo apt-get install -y gcc-aarch64-linux-gnu
+# 构建 deb（BUILD_DEB=1）时再加：
+sudo apt-get install -y dpkg-dev debhelper fakeroot libdw-dev
 ```
 
 ## 1. 准备 GPU 固件
@@ -42,8 +47,8 @@ scripts/ci/build_kernel.sh
 
 脚本执行：
 
-1. `KERN_SRC` 不存在时浅克隆上游 `v6.18`（`KERNEL_TAG`）；
-2. 用 `git am` 应用 `patches/*.patch`（`0001` .. `0021`）；
+1. `KERN_SRC` 不存在时浅克隆上游 `v6.18.66`（`KERNEL_TAG`）；
+2. 用 `git am` 应用 `patches/*.patch`（`0001` .. `0022`）；
 3. 把配置中的固件复制到内核树 `firmware/amdgpu/`；
 4. 安装 `defconfig/charlotte_6.18_defconfig` 为 `charlotte_defconfig`，
    执行 `make charlotte_defconfig`；
@@ -57,8 +62,8 @@ scripts/ci/build_kernel.sh
 ### 等价的手工步骤
 
 ```sh
-git clone --depth 1 --branch v6.18 \
-    https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-6.18
+git clone --depth 1 --branch v6.18.66 \
+    https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux linux-6.18
 cd linux-6.18
 git am /path/to/linux-mainline-hisi-9000c/patches/*.patch
 cd ..

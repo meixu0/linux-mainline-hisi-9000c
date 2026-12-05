@@ -10,11 +10,14 @@ The board boots through UEFI.  The stock vendor 5.10 kernel
 (`5.10.97-38-9000c`) stays the default; the 6.18 image is a separate
 one-shot test entry.
 
+The verified build configuration, command line and packaging steps are in
+[docs/verified_config_zh.md](docs/verified_config_zh.md) (Chinese).
+
 ## What is included
 
 ### Repository layout
 
-- `patches/`: the 6.18 kernel patch series (`git am`-able, `v6.18` baseline)
+- `patches/`: the 6.18 kernel patch series (`git am`-able, `v6.18.66` baseline)
 - `defconfig/`: the 6.18 kernel configuration used by the build and by CI
 - `drivers/`: local mirrors of the driver sources added/modified by the series
 - `dts/`: local mirrors of the board DTS/DTSI used by the series
@@ -22,7 +25,7 @@ one-shot test entry.
 - `firmware/`: firmware notes (common GCN GPU sets for `CONFIG_EXTRA_FIRMWARE`)
 - `tools/`: on-device helpers (MMIO diagnostic tool)
 - `scripts/ci/`: non-interactive firmware fetch and kernel build scripts
-- `.github/workflows/`: CI that builds the same kernel from a clean `v6.18`
+- `.github/workflows/`: CI that builds the same kernel from a clean `v6.18.66`
 
 ### Feature status
 
@@ -57,8 +60,8 @@ one-shot test entry.
 | binder / binderfs                     | 5.10           | 6.18                      |
 | Common filesystems                    | 5.10           | 6.18                      |
 
-`5.10` = vendor kernel `5.10.97-38-9000c`; `6.18` = upstream v6.18 plus this
-repository's patch series (upstream v6.18 alone has no board support);
+`5.10` = vendor kernel `5.10.97-38-9000c`; `6.18` = upstream v6.18.66 plus this
+repository's patch series (upstream v6.18.66 alone has no board support);
 `—` = no driver or not implemented.  The vendor kernel exposes `/dev/binder`
 but not binderfs; 6.18 uses binderfs.  The vendor kernel has no
 `radeon`/`amdgpu`, so the external card only enumerates on PCIe1 there.
@@ -163,7 +166,7 @@ checkout can build the same image.  See [firmware/README.md](firmware/README.md)
 ## Build and CI
 
 `scripts/ci/fetch_firmware.sh` populates the configured firmware list and
-`scripts/ci/build_kernel.sh` applies `patches/*.patch` to a clean `v6.18`,
+`scripts/ci/build_kernel.sh` applies `patches/*.patch` to a clean `v6.18.66`,
 installs `defconfig/charlotte_6.18_defconfig`, builds
 `Image`, `hisilicon/charlotte-9000c.dtb` and `modules`, then collects the artifacts.
 With `BUILD_DEB=1` and `KERNEL_LOCALVERSION=-charlotte-gxde` it also builds the

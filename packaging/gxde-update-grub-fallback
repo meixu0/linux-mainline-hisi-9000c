@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+# Distros normally ship /etc/kernel/postinst.d/zz-update-grub.  Keep a
+# fallback so the GRUB menu is still regenerated on minimal systems.
+if [ -e /etc/kernel/postinst.d/zz-update-grub ]; then
+    exit 0
+fi
+
+if command -v systemd-detect-virt >/dev/null 2>&1 &&
+   systemd-detect-virt --quiet --container; then
+    exit 0
+fi
+
+if command -v update-grub >/dev/null 2>&1; then
+    update-grub
+fi

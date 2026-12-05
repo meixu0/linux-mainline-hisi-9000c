@@ -1,7 +1,7 @@
-From 7f7e2fc8379b5deff7795e9471dc24d94fb75116 Mon Sep 17 00:00:00 2001
+From 430611e23e9937836ed2a18090d1d1b25aedd813 Mon Sep 17 00:00:00 2001
 From: charlotte bring-up <bringup@localhost>
 Date: Tue, 24 Nov 2026 00:48:12 +0800
-Subject: [PATCH 4/6] ufs: core: add HUF S per-core queue support for charlotte
+Subject: [PATCH] ufs: core: add HUF S per-core queue support for charlotte
 
 The UFS host controller in the Kirin 9000C ("HUF S") does not use the
 single legacy UTRL queue.  Instead it exposes eight per-core request
@@ -32,13 +32,13 @@ hba->core_utr:
 
 Signed-off-by: charlotte bring-up <bringup@localhost>
 ---
- drivers/ufs/core/ufshcd.c | 235 ++++++++++++++++++++++++++++++++++----
+ drivers/ufs/core/ufshcd.c | 232 ++++++++++++++++++++++++++++++++++----
  include/ufs/ufshcd.h      |  13 +++
  include/ufs/ufshci.h      |   6 +
- 3 files changed, 232 insertions(+), 22 deletions(-)
+ 3 files changed, 229 insertions(+), 22 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index d6a060a..d54ac62 100644
+index 572c0510d..dbd24c69e 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -1005,12 +1005,109 @@ static inline void ufshcd_disable_intr_aggr(struct ufs_hba *hba)
@@ -153,7 +153,7 @@ index d6a060a..d54ac62 100644
  }
  
  /**
-@@ -2389,8 +2486,12 @@ void ufshcd_send_command(struct ufs_hba *hba, unsigned int task_tag,
+@@ -2390,8 +2487,12 @@ void ufshcd_send_command(struct ufs_hba *hba, unsigned int task_tag,
  			hba->vops->setup_xfer_req(hba, lrbp->task_tag,
  						  !!lrbp->cmd);
  		__set_bit(lrbp->task_tag, &hba->outstanding_reqs);
@@ -168,7 +168,7 @@ index d6a060a..d54ac62 100644
  		spin_unlock_irqrestore(&hba->outstanding_lock, flags);
  	}
  }
-@@ -2470,8 +2571,18 @@ static inline int ufshcd_hba_capabilities(struct ufs_hba *hba)
+@@ -2471,8 +2572,18 @@ static inline int ufshcd_hba_capabilities(struct ufs_hba *hba)
  
  	hba->capabilities = ufshcd_readl(hba, REG_CONTROLLER_CAPABILITIES);
  
@@ -189,7 +189,7 @@ index d6a060a..d54ac62 100644
  	hba->nutmrs =
  	((hba->capabilities & MASK_TASK_MANAGEMENT_REQUEST_SLOTS) >> 16) + 1;
  	hba->reserved_slot = hba->nutrs - 1;
-@@ -2977,12 +3088,13 @@ static void ufshcd_init_lrb(struct ufs_hba *hba, struct ufshcd_lrb *lrb, int i)
+@@ -2978,12 +3089,13 @@ static void ufshcd_init_lrb(struct ufs_hba *hba, struct ufshcd_lrb *lrb, int i)
  	struct utp_transfer_req_desc *utrdlp = hba->utrdl_base_addr;
  	dma_addr_t cmd_desc_element_addr = hba->ucdl_dma_addr +
  		i * ufshcd_get_ucd_size(hba);
@@ -207,7 +207,7 @@ index d6a060a..d54ac62 100644
  	lrb->ucd_req_ptr = (struct utp_upiu_req *)cmd_descp->command_upiu;
  	lrb->ucd_req_dma_addr = cmd_desc_element_addr;
  	lrb->ucd_rsp_ptr = (struct utp_upiu_rsp *)cmd_descp->response_upiu;
-@@ -3135,6 +3247,18 @@ static int ufshcd_clear_cmd(struct ufs_hba *hba, u32 task_tag)
+@@ -3136,6 +3248,18 @@ static int ufshcd_clear_cmd(struct ufs_hba *hba, u32 task_tag)
  		return 0;
  	}
  
@@ -226,7 +226,7 @@ index d6a060a..d54ac62 100644
  	mask = 1U << task_tag;
  
  	/* clear outstanding transaction before retry */
-@@ -3231,6 +3355,20 @@ static int ufshcd_wait_for_dev_cmd(struct ufs_hba *hba,
+@@ -3232,6 +3356,20 @@ static int ufshcd_wait_for_dev_cmd(struct ufs_hba *hba,
  		err = -ETIMEDOUT;
  		dev_dbg(hba->dev, "%s: dev_cmd request timedout, tag %d\n",
  			__func__, lrbp->task_tag);
@@ -247,7 +247,7 @@ index d6a060a..d54ac62 100644
  
  		/* MCQ mode */
  		if (hba->mcq_enabled) {
-@@ -3940,7 +4078,8 @@ static int ufshcd_memory_alloc(struct ufs_hba *hba)
+@@ -3953,7 +4091,8 @@ static int ufshcd_memory_alloc(struct ufs_hba *hba)
  	 * Allocate memory for UTP Transfer descriptors
  	 * UFSHCI requires 1KB alignment of UTRD
  	 */
@@ -257,7 +257,7 @@ index d6a060a..d54ac62 100644
  	hba->utrdl_base_addr = dmam_alloc_coherent(hba->dev,
  						   utrdl_size,
  						   &hba->utrdl_dma_addr,
-@@ -4024,26 +4163,28 @@ static void ufshcd_host_memory_configure(struct ufs_hba *hba)
+@@ -4037,26 +4176,28 @@ static void ufshcd_host_memory_configure(struct ufs_hba *hba)
  	cmd_desc_dma_addr = hba->ucdl_dma_addr;
  
  	for (i = 0; i < hba->nutrs; i++) {
@@ -293,7 +293,7 @@ index d6a060a..d54ac62 100644
  				cpu_to_le16(ALIGNED_UPIU_SIZE >> 2);
  		}
  
-@@ -4454,6 +4595,9 @@ int ufshcd_uic_change_pwr_mode(struct ufs_hba *hba, u8 mode)
+@@ -4464,6 +4605,9 @@ int ufshcd_uic_change_pwr_mode(struct ufs_hba *hba, u8 mode)
  	};
  	int ret;
  
@@ -303,7 +303,7 @@ index d6a060a..d54ac62 100644
  	if (hba->quirks & UFSHCD_QUIRK_BROKEN_PA_RXHSUNTERMCAP) {
  		ret = ufshcd_dme_set(hba,
  				UIC_ARG_MIB_SEL(PA_RXHSUNTERMCAP, 0), 1);
-@@ -4878,7 +5022,25 @@ int ufshcd_make_hba_operational(struct ufs_hba *hba)
+@@ -4888,7 +5032,25 @@ int ufshcd_make_hba_operational(struct ufs_hba *hba)
  	 */
  	reg = ufshcd_readl(hba, REG_CONTROLLER_STATUS);
  	if (!(ufshcd_get_lists_status(reg))) {
@@ -329,7 +329,7 @@ index d6a060a..d54ac62 100644
  	} else {
  		dev_err(hba->dev,
  			"Host controller not ready to process requests");
-@@ -4898,6 +5060,8 @@ void ufshcd_hba_stop(struct ufs_hba *hba)
+@@ -4908,6 +5070,8 @@ void ufshcd_hba_stop(struct ufs_hba *hba)
  	int err;
  
  	ufshcd_disable_irq(hba);
@@ -338,7 +338,7 @@ index d6a060a..d54ac62 100644
  	ufshcd_writel(hba, CONTROLLER_DISABLE,  REG_CONTROLLER_ENABLE);
  	err = ufshcd_wait_for_register(hba, REG_CONTROLLER_ENABLE,
  					CONTROLLER_ENABLE, CONTROLLER_DISABLE,
-@@ -5074,7 +5238,10 @@ static int ufshcd_link_startup(struct ufs_hba *hba)
+@@ -5084,7 +5248,10 @@ static int ufshcd_link_startup(struct ufs_hba *hba)
  	do {
  		ufshcd_vops_link_startup_notify(hba, PRE_CHANGE);
  
@@ -350,7 +350,7 @@ index d6a060a..d54ac62 100644
  
  		/* check if device is detected by inter-connect layer */
  		if (!ret && !ufshcd_is_device_present(hba)) {
-@@ -5131,6 +5298,13 @@ static int ufshcd_link_startup(struct ufs_hba *hba)
+@@ -5141,6 +5308,13 @@ static int ufshcd_link_startup(struct ufs_hba *hba)
  	/* Clear UECPA once due to LINERESET has happened during LINK_STARTUP */
  	ufshcd_readl(hba, REG_UIC_ERROR_CODE_PHY_ADAPTER_LAYER);
  	ret = ufshcd_make_hba_operational(hba);
@@ -364,24 +364,29 @@ index d6a060a..d54ac62 100644
  out:
  	if (ret)
  		dev_err(hba->dev, "link startup failed %d\n", ret);
-@@ -5702,8 +5876,14 @@ static int ufshcd_poll(struct Scsi_Host *shost, unsigned int queue_num)
+@@ -5740,7 +5914,7 @@ static int ufshcd_poll(struct Scsi_Host *shost, unsigned int queue_num)
+ {
+ 	struct ufs_hba *hba = shost_priv(shost);
+ 	unsigned long completed_reqs, flags;
+-	u32 tr_doorbell;
++	unsigned long tr_doorbell;
+ 	struct ufs_hw_queue *hwq;
+ 	bool from_irq;
+ 
+@@ -5751,8 +5925,11 @@ static int ufshcd_poll(struct Scsi_Host *shost, unsigned int queue_num)
  	}
  
  	spin_lock_irqsave(&hba->outstanding_lock, flags);
 -	tr_doorbell = ufshcd_readl(hba, REG_UTP_TRANSFER_REQ_DOOR_BELL);
--	completed_reqs = ~tr_doorbell & hba->outstanding_reqs;
-+	if (hba->core_utr) {
-+		completed_reqs = ~ufshcd_charlotte_core_doorbells(hba) &
-+				 hba->outstanding_reqs;
-+	} else {
-+		tr_doorbell = ufshcd_readl(hba,
-+					   REG_UTP_TRANSFER_REQ_DOOR_BELL);
-+		completed_reqs = ~tr_doorbell & hba->outstanding_reqs;
-+	}
- 	WARN_ONCE(completed_reqs & ~hba->outstanding_reqs,
- 		  "completed: %#lx; outstanding: %#lx\n", completed_reqs,
- 		  hba->outstanding_reqs);
-@@ -6955,6 +7135,16 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba, u32 intr_status)
+ 	from_irq = queue_num == UFSHCD_POLL_FROM_INTERRUPT_CONTEXT;
++	if (hba->core_utr)
++		tr_doorbell = ufshcd_charlotte_core_doorbells(hba);
++	else
++		tr_doorbell = ufshcd_readl(hba, REG_UTP_TRANSFER_REQ_DOOR_BELL);
+ 	completed_reqs = __ufshcd_clear_outstanding_reqs(hba, ~tr_doorbell,
+ 							 from_irq);
+ 	spin_unlock_irqrestore(&hba->outstanding_lock, flags);
+@@ -7027,6 +7204,16 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba, u32 intr_status)
  	irqreturn_t retval = IRQ_NONE;
  
  	guard(spinlock_irqsave)(hba->host->host_lock);
@@ -398,7 +403,7 @@ index d6a060a..d54ac62 100644
  	hba->errors |= UFSHCD_ERROR_MASK & intr_status;
  
  	if (hba->errors & INT_FATAL_ERRORS) {
-@@ -8888,7 +9078,8 @@ static void ufshcd_release_sdb_queue(struct ufs_hba *hba, int nutrs)
+@@ -8918,7 +9105,8 @@ static void ufshcd_release_sdb_queue(struct ufs_hba *hba, int nutrs)
  	dmam_free_coherent(hba->dev, ucdl_size, hba->ucdl_base_addr,
  			   hba->ucdl_dma_addr);
  
@@ -409,7 +414,7 @@ index d6a060a..d54ac62 100644
  			   hba->utrdl_dma_addr);
  
 diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
-index 0f95576..6f4cf5f 100644
+index a829db551..7502e1866 100644
 --- a/include/ufs/ufshcd.h
 +++ b/include/ufs/ufshcd.h
 @@ -352,6 +352,9 @@ struct ufs_hba_variant_ops {
@@ -432,7 +437,7 @@ index 0f95576..6f4cf5f 100644
  	unsigned long outstanding_reqs;
  
  	u32 capabilities;
-@@ -1306,6 +1312,13 @@ void ufshcd_enable_intr(struct ufs_hba *hba, u32 intrs);
+@@ -1305,6 +1311,13 @@ void ufshcd_disable_irq(struct ufs_hba *hba);
  int ufshcd_alloc_host(struct device *, struct ufs_hba **);
  int ufshcd_hba_enable(struct ufs_hba *hba);
  int ufshcd_init(struct ufs_hba *, void __iomem *, unsigned int);
@@ -447,7 +452,7 @@ index 0f95576..6f4cf5f 100644
  int ufshcd_make_hba_operational(struct ufs_hba *hba);
  void ufshcd_remove(struct ufs_hba *);
 diff --git a/include/ufs/ufshci.h b/include/ufs/ufshci.h
-index e64b701..2411ec2 100644
+index e64b70132..2411ec278 100644
 --- a/include/ufs/ufshci.h
 +++ b/include/ufs/ufshci.h
 @@ -553,6 +553,12 @@ struct utp_transfer_req_desc {
@@ -463,3 +468,6 @@ index e64b701..2411ec2 100644
  };
  
  /* MCQ Completion Queue Entry */
+-- 
+2.43.0
+

@@ -45,19 +45,46 @@ chmod 0644 "$stage$serial_config"
 sed "s/@KERNEL_RELEASE@/$release/g" "$repo/packaging/gxde-charlotte-board.cfg" \
     > "$stage$board_config"
 chmod 0644 "$stage$board_config"
+default_config="/etc/default/grub.d/zz-${release}-default.cfg"
+sed "s/@KERNEL_RELEASE@/$release/g" \
+    "$repo/packaging/gxde-charlotte-default-kernel.cfg" > "$stage$default_config"
+chmod 0644 "$stage$default_config"
+install -D -m 0755 "$repo/packaging/gxde-update-grub-fallback" \
+    "$stage/etc/kernel/postinst.d/zzzz-gxde-update-grub"
+install -D -m 0755 "$repo/packaging/gxde-startgxde-wlcom-mainline" \
+    "$stage/usr/share/gxde-9000c-kernel/startgxde_wlcom_mainline"
+install -D -m 0644 "$repo/packaging/gxde-without-hisi-shim.desktop" \
+    "$stage/usr/share/gxde-9000c-kernel/gxde-without-hisi-shim.desktop"
+install -D -m 0644 "$repo/packaging/gxde-session-setup.sh" \
+    "$stage/usr/share/gxde-9000c-kernel/session-setup.sh"
 printf '%s\n' /etc/xdg/autostart/gxde-9000c-kernel-guide.desktop "$serial_config" \
-    "$board_config" >> "$stage/DEBIAN/conffiles"
+    "$board_config" "$default_config" >> "$stage/DEBIAN/conffiles"
+# Add a gxde-wlcom session without the 9000c BSP GPU shim at install time.
+sed -i '/^set -e$/a . /usr/share/gxde-9000c-kernel/session-setup.sh' \
+    "$stage/DEBIAN/postinst"
+sed -i '/^set -e$/a rm -f /usr/bin/startgxde_wlcom_mainline /usr/share/wayland-sessions/gxde-without-hisi-shim.desktop' \
+    "$stage/DEBIAN/postrm"
 
 (
     cd "$stage"
     for path in usr/share/gxde-9000c-kernel/麒麟9000C主线内核使用说明.pdf \
-                usr/lib/gxde-9000c-kernel/desktop-guide; do
+                usr/lib/gxde-9000c-kernel/desktop-guide \
+                "etc/default/grub.d/zz-${release}-serial.cfg" \
+                "etc/default/grub.d/zz-${release}-board.cfg" \
+                "etc/default/grub.d/zz-${release}-default.cfg" \
+                etc/kernel/postinst.d/zzzz-gxde-update-grub \
+                usr/share/gxde-9000c-kernel/startgxde_wlcom_mainline \
+                usr/share/gxde-9000c-kernel/gxde-without-hisi-shim.desktop \
+                usr/share/gxde-9000c-kernel/session-setup.sh; do
         md5sum -- "$path" >> DEBIAN/md5sums
     done
 )
 size=$(du -sk --exclude=DEBIAN "$stage" | cut -f1)
 sed -i -e "s/^Version:.*/Version: $version/" \
     -e "s/^Installed-Size:.*/Installed-Size: $size/" "$stage/DEBIAN/control"
+# Add the standard runtime dependencies for a Debian kernel image package.
+sed -i '0,/^Architecture: arm64$/s//Architecture: arm64\nDepends: kmod, linux-base (>= 4.5), initramfs-tools | linux-initramfs-tool/' \
+    "$stage/DEBIAN/control"
 archive="${package}_${version#*:}_${arch}.deb"
 dpkg-deb --root-owner-group -b "$stage" "$work/$archive"
 mv -- "$work/$archive" "$output/$archive"

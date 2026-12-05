@@ -25,10 +25,17 @@ scripts/mod/modpost
 
 # Build checkouts / outputs
 linux-6.18/
+linux-6.18.*/
 out/
+out66/
 charlotte-out/
 firmware/amdgpu/
 *.part
+
+# Local build logs / dpkg metadata
+build*.log
+*.buildinfo
+*.changes
 
 # Boot images / packages
 Image

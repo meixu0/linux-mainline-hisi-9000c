@@ -19,15 +19,15 @@
    `dce_v6_0_crtc_do_set_base -> amdgpu_bo_pin`，`ttm_bo_validate`
    返回 `-ENOMEM`：
    `size=33,177,600`、`domain=VRAM`、`pin=0`、连续 placement。
-   这不是“已 pin、连续标志不匹配”的 `-EINVAL` 分支，而是 4K fbcon
-   BO 在 56 MiB 可见窗口内无法完成连续分配。
+   失败对应 `-ENOMEM`：4K fbcon BO 在 56 MiB 可见窗口内无法完成连续
+   分配。`-EINVAL` 分支指“已 pin、连续标志不匹配”，本次没有走到那里。
    在 6.18 测试启动行关闭 DRM fbdev
    （`drm_kms_helper.fbdev_emulation=0`）后，启动期 `pin failed`
    为 0，4K Wayland 约 28.9 FPS。代价是启动时没有 `fb0`/显示控制台，
    串口控制台仍可用。
 3. **ttm 生命周期**：`ttm_bo_unpin` 的零计数旧 FB 下溢由补丁 0016
    修复；`ttm_bo_release` 在近期 Wayland、Xwayland 和独立 Xorg
-   测试中未复现，保留为 X11/DDX 侧观察项，不能据此认为已修复。
+   测试中未复现，保留为 X11/DDX 侧观察项。
 
 ## greeter EGL / PAM
 
@@ -97,6 +97,13 @@ drm_kms_helper.fbdev_emulation=0
 `video=DVI-I-1:1920x1080@60`），但本轮未验证，且需确认它不会
 把合成器也限制到 1080p。
 
+## 0023 与 GTT scanout
+
+补丁 0023 曾把 CPU 访问的 BO 固定在 GTT，并允许 scanout BO 使用 GTT。
+Oland DCE 从 GTT 扫描输出时，绘制期间会出现 underflow，表现为隔行闪屏。
+0023 已从系列删除；scanout BO 回到 VRAM，闪屏消失。同一个内核换到
+flakewm 会话后，gxde-wlcom 会话里残留的很轻闪屏也消失。
+
 ## 补丁 0016：旧 FB unpin 边界
 
 legacy `dce_v6_0_crtc_do_set_base()` 可能继承一个不是该路径 pin
@@ -148,13 +155,13 @@ greeter 修复前的采样显示失败时可见窗口只用 4.7 MiB、VRAM 36.8 
 ## 证据边界
 
 - 启动期 `pin failed` 的结论来自 `#168` 的直接栈回溯和
-  `ttm_bo_validate()` 返回值；不是采样关联推断。
+  `ttm_bo_validate()` 返回值。
 - greeter 的 PAM 修复由成功日志验证；私有环境文件内容不进入
   公开文档。
-- `ttm_bo_release` 在当前内核/测试中未复现；`#165` 的单次告警
-  不能作为当前回归或修复依据。
-- 56 MiB 可见窗口是硬件/平台约束；关闭 fbdev 只是避免 4K fbcon
-  占用连续可见 VRAM，不改变窗口大小。
+- `ttm_bo_release` 在当前内核和测试中未复现；`#165` 的单次告警
+  作为历史记录保留。
+- 56 MiB 可见窗口是硬件/平台约束；关闭 fbdev 避免 4K fbcon 占用
+  连续可见 VRAM，窗口大小不变。
 
 ## 参考
 

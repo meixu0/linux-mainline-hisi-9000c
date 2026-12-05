@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=gxde-without-hisi-shim
+Comment=GXDE desktop on gxde-wlcom without the BSP GPU compatibility shim
+Comment[zh_CN]=使用 gxde-wlcom 的 GXDE 桌面会话，不加载 BSP GPU 兼容 shim
+Exec=/usr/bin/startgxde_wlcom_mainline
+Type=Application
+DesktopNames=GXDE

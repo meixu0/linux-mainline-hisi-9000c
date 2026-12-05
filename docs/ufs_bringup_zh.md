@@ -8,7 +8,7 @@
 > **现状（2026-11-30）**：UFS 已在 6.18 正常工作（HS-G4 / 2 lanes），
 > parity 配置内建 `SCSI_UFSHCD` / `SCSI_UFS_CHARLOTTE`，CI 会校验。
 > 以下保留 4 核、UIC 错误、HUF S 队列到 HS-G4 的踩坑和失败记录；
-> 文中“下一步/待实施”段落都是当时的计划，不代表当前状态。
+> 文中的“下一步/待实施”段落记录当时的计划，当前状态见文末。
 
 ---
 
@@ -83,7 +83,7 @@ clocks = <&clk_ufsio_ref>;  clock-names = "clk_ufsio_ref";
 vcc-supply = <...>;         buck-supply = <...>;
 ```
 
-我们的 6.18 DT **没有** `ufs-use-hufs-hc`，本意是走标准模式；但硬件/PHY 仍需厂商初始化序列。
+我们的 6.18 DT **没有** `ufs-use-hufs-hc`，本意是走标准模式；但硬件/PHY 要厂商初始化序列。
 
 ---
 
@@ -94,7 +94,7 @@ vcc-supply = <...>;         buck-supply = <...>;
 | UTRD 私有布局 | `drivers/scsi/ufs/ufshcd.c`（`ufshcd_is_hufs_hc` 分支）+ `include/.../ufs/hufs_hci.h` | `struct hufs_utp_transfer_req_desc`、`ufshcd_hufs_hc_utrdl_alloc()` |
 | UIC 私有接口 | `platform_source/.../ufs/hufs_hcd.c` | `hufs_uic_read_reg/write_reg`、`hufs_dme_link_startup()`、`snps_to_hufs_addr()` |
 | PHY 初始化 | `platform_source/.../ufs/ufs_scorpio.c` | `hufs_link_startup_pre_change()`、`hufs_link_startup_post_change()`、MPHY 属性表 |
-| MPHY 固件 | `platform_source/.../ufs/ufs_mphy_firmware.c`（6220 行） | 是否需要加载取决于 MPHY 版本/模式 |
+| MPHY 固件 | `platform_source/.../ufs/ufs_mphy_firmware.c`（6220 行） | MPHY 版本/模式决定是否加载 |
 | 平台 glue | `platform_source/.../ufs/hufs_plat.c` | `hufs_plat_probe`、clocks/resets/sysctrl/pinctrl/pmctrl、`hufs_hce_enable_notify`、`hufs_link_startup_notify` |
 | 变体 ops（5.10） | 同上 | `hce_enable_notify` / `link_startup_notify` / `hufs_dme_link_startup` / `ufshcd_hufs_uic_change_pwr_mode` |
 | 设备描述/白名单 | `ufs_scorpio.c` / DT 子节点 | Samsung/Hynix 各型号与 gear 限制 |

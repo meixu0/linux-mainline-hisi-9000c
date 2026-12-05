@@ -3,11 +3,14 @@
 # 构建与验证
 
 本文说明仓库自身（`patches/` + `defconfig/` + `scripts/ci/`）如何从干净的
-上游 `v6.18` 构建出与板端一致的内核，以及 CI 会检查哪些内容。
+上游 `v6.18.66` 构建出与板端一致的内核，以及 CI 会检查哪些内容。
+
+当前已验证的构建、启动参数和打包方式见
+[已验证的构建、启动参数与打包方式](verified_config_zh.md)。
 
 ## 1. 组成
 
-- `patches/0001`–`0021`：板级补丁系列，基线为上游 `v6.18`；
+- `patches/0001`–`0022`：板级补丁系列，基线为上游 `v6.18.66`；
 - `defconfig/charlotte_6.18_defconfig`：完整内核配置，以 Debian
   `6.18.12+deb13-arm64` 为基础；
 - `scripts/ci/fetch_firmware.sh`：按 `CONFIG_EXTRA_FIRMWARE` 准备固件；
@@ -35,12 +38,18 @@ scripts/ci/build_kernel.sh
 工作流在 `ubuntu-24.04` 上：
 
 1. 安装 `gcc-aarch64-linux-gnu`、`bison`、`flex`、`bc`、`libssl-dev`、
-   `libelf-dev`、`dtc`、`curl`、`xz-utils`、`zstd` 等依赖；
+   `libelf-dev`、`libdw-dev`、`dtc`、`curl`、`xz-utils`、`zstd` 以及
+   `dpkg-dev` / `debhelper` / `fakeroot` 等依赖；
 2. 运行 `fetch_firmware.sh`；
-3. 运行 `build_kernel.sh`，从 `v6.18` 开始 `git am` 全部补丁；
-4. 校验关键配置：`amdgpu` 内建、`radeon` 未设置、UFS/EXT4 内建、
-   `KVM` / `USER_NS` / binderfs 启用、253 个固件条目齐全；
-5. 打包模块并上传 `Image`、DTB、`System.map`、内核配置和模块压缩包。
+3. 运行 `build_kernel.sh`，从 `v6.18.66` 开始 `git am` 全部补丁；
+4. 校验关键配置：`amdgpu` 内建、`radeon` 未设置、`CONFIG_DRM_AMD_DC` 未启用、
+   `CONFIG_HZ=250`、`CONFIG_PREEMPT_LAZY=y`、UFS/EXT4 内建、
+   `KVM` / `USER_NS` / binderfs 启用、253 个固件条目齐全，
+   并确认补丁 0023 的 `0x6611` 标记没有回到 `amdgpu_display.c`；
+5. 解包最终 deb，确认串口/板级片段包含 `console=ttyHW0,115200n8`、
+   `earlycon=uart_v500,0xff894000`、`amdgpu.si_support=1`，默认启动项片段包含
+   `GRUB_TOP_LEVEL`，无 shim 会话文件和 `initramfs-tools` 依赖都在；
+6. 打包模块并上传 `Image`、DTB、`System.map`、内核配置、模块压缩包和交付 deb。
 
 任何一步失败都会让工作流失败，因此 PR/push 能直接暴露补丁冲突、
 配置漂移或固件缺失。
@@ -52,6 +61,8 @@ scripts/ci/build_kernel.sh
 - `System.map-6.18`
 - `config-6.18-charlotte`
 - `modules-6.18.tar.gz`
+- `debs/linux-image-6.18.66-charlotte-gxde_6.18.0-1~charlotte.gxde6_arm64.deb`
+- `debs/linux-headers-6.18.66-charlotte-gxde_*_arm64.deb`
 
 ## 5. 板端验收
 

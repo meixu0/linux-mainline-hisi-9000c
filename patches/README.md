@@ -1,7 +1,7 @@
 # patches/
 
 6.18 kernel patch series for the HUAWEI Kirin 9000C (`charlotte`) board.
-Baseline: upstream `v6.18`. Apply in order with `git am`.
+Baseline: upstream `v6.18.66`. Apply in order with `git am`.
 
 | # | Subject | Area |
 |---|---|---|
@@ -27,20 +27,18 @@ Baseline: upstream `v6.18`. Apply in order with `git am`.
 | 0020 | pci: dwc: charlotte fix inbound DMA windows and BAR0 relocation | PCIe |
 | 0021 | usb: dwc3: of-simple: add hisilicon,dwc3-usb compatible | USB |
 | 0022 | gxde: build only charlotte DTB and install it at /boot | packaging |
-| 0023 | drm/amdgpu: keep CPU-accessed charlotte BOs in GTT | GPU |
 
 ## Status
 
-0001-0023 are functional and are the exact series built by CI from a clean
-`v6.18` with `defconfig/charlotte_6.18_defconfig`.  That configuration follows
+0001-0022 are functional and are the exact series built by CI from a clean
+`v6.18.66` with `defconfig/charlotte_6.18_defconfig`.  That configuration follows
 Debian `6.18.12+deb13-arm64` with the board overrides: amdgpu built in,
 `CONFIG_DRM_RADEON` off, UFS / KVM / namespaces / binderfs and the common
 filesystems built in, and 253 common GCN firmware files embedded through
-`CONFIG_EXTRA_FIRMWARE`.  The local default builds
-`6.18.0-charlotte-parity`; the delivery CI sets
+`CONFIG_EXTRA_FIRMWARE`.  The delivery CI sets
 `KERNEL_LOCALVERSION=-charlotte-gxde` and exports an empty `LOCALVERSION` to
 avoid the dirty-tree `+` suffix, so the image package reports
-`6.18.0-charlotte-gxde`.  Patch 0022 keeps only the Charlotte DTB in the
+`6.18.66-charlotte-gxde`.  Patch 0022 keeps only the Charlotte DTB in the
 Hisilicon DTB target and installs it as `/boot/dtb-<kernelrelease>` for GRUB.
 
 PCIe1 (the external x1 slot) trains, enumerates
@@ -89,19 +87,19 @@ bind and enumerate.
 ## Apply
 
 ```sh
-git clone --depth 1 --branch v6.18 <linux.git> linux-6.18
+git clone --depth 1 --branch v6.18.66 \
+  https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux linux-6.18
 cd linux-6.18
 git am /path/to/patches/*.patch
 ```
 
-Patch 0023 makes the GTT placement sticky for CPU-accessed user BOs on
-charlotte: `CPU_ACCESS_REQUIRED` objects start in GTT, the VRAM bit is
-removed from allowed/preferred domains after a mmap/fault move, and the
-display code permits a GTT scanout BO.  This is the final delivery-tree
-state (`a47108610`).
+0023 (keep CPU-accessed charlotte BOs in GTT) was dropped: allowing the
+GTT scanout domain made the Oland DCE underflow and produced interlaced
+flicker while drawing.  The series matches the tested `parity` tree without
+it; CPU-side GTT handling from 0012 stays as-is.
 
-The series has been verified with `git am` on a clean `v6.18` checkout: all
-twenty-three commits replay without conflicts.
+The series has been verified with `git am` on a clean `v6.18.66` checkout: all
+twenty-two commits replay without conflicts.
 
 ## Notes
 

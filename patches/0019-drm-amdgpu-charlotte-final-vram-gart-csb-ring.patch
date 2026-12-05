@@ -1,10 +1,9 @@
-From bc4346cd50285eb5a8e13a863b17e57e975e0dce Mon Sep 17 00:00:00 2001
-From: hisi-9000c formal <buildbot@localhost>
-Date: Mon, 30 Nov 2026 02:29:13 +0800
-Subject: [PATCH 1/2] drm/amdgpu: charlotte final VRAM, GART, CSB and ring
- fixes
+From 0093ce89498ce7e32b5290a4578408715e0050e9 Mon Sep 17 00:00:00 2001
+From: hisi-9000c buildbot <buildbot@localhost>
+Date: Sat, 5 Dec 2026 11:03:42 +0000
+Subject: [PATCH] drm/amdgpu: charlotte final VRAM, GART, CSB and ring fixes
 
-Fold the remaining local bring-up changes from the working charlotte tree into a formal patch: force Device mappings for VRAM, skip the write-combined aperture on this board, make CSB writes volatile, synchronize ring BOs for device DMA, and keep the GART/IH diagnostics and ring-test handling that the working kernel used.
+Fold the remaining amdgpu bring-up fixes into the series: Device mappings for VRAM, skipping the write-combined aperture premap, volatile CSB stores, ring DMA sync, and the GART/IH/ring-test handling used by the working tree.
 ---
  drivers/gpu/drm/amd/amdgpu/amdgpu_device.c   |  11 +-
  drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c     |   8 +
@@ -16,16 +15,16 @@ Fold the remaining local bring-up changes from the working charlotte tree into a
  drivers/gpu/drm/amd/amdgpu/amdgpu_rlc.c      |   4 +
  drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c      |  31 ++-
  drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c |   7 +
- drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c        | 243 ++++++++++++++++++-
+ drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c        | 244 ++++++++++++++++++-
  drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c        | 111 +++++++++
  drivers/gpu/drm/amd/amdgpu/si_ih.c           |  14 ++
- 13 files changed, 469 insertions(+), 28 deletions(-)
+ 13 files changed, 470 insertions(+), 28 deletions(-)
 
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
-index 7b3f041c5..0010877ed 100644
+index 3e0971898..389baac47 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
-@@ -2949,6 +2949,7 @@ static int amdgpu_device_ip_hw_init_phase1(struct amdgpu_device *adev)
+@@ -3016,6 +3016,7 @@ static int amdgpu_device_ip_hw_init_phase1(struct amdgpu_device *adev)
  		if (adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_COMMON ||
  		    (amdgpu_sriov_vf(adev) && (adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_PSP)) ||
  		    adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_IH) {
@@ -33,7 +32,7 @@ index 7b3f041c5..0010877ed 100644
  			r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
  			if (r) {
  				dev_err(adev->dev,
-@@ -3016,7 +3017,8 @@ static int amdgpu_device_fw_loading(struct amdgpu_device *adev)
+@@ -3083,7 +3084,8 @@ static int amdgpu_device_fw_loading(struct amdgpu_device *adev)
  				if (r)
  					return r;
  			} else {
@@ -43,7 +42,7 @@ index 7b3f041c5..0010877ed 100644
  				if (r) {
  					dev_err(adev->dev,
  						"hw_init of IP block <%s> failed %d\n",
-@@ -3129,6 +3131,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
+@@ -3196,6 +3198,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
  		if (!adev->ip_blocks[i].status.valid)
  			continue;
  		if (adev->ip_blocks[i].version->funcs->sw_init) {
@@ -51,7 +50,7 @@ index 7b3f041c5..0010877ed 100644
  			r = adev->ip_blocks[i].version->funcs->sw_init(&adev->ip_blocks[i]);
  			if (r) {
  				dev_err(adev->dev,
-@@ -3146,6 +3149,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
+@@ -3213,6 +3216,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
  
  		if (adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_COMMON) {
  			/* need to do common hw init early so everything is set up for gmc */
@@ -59,7 +58,7 @@ index 7b3f041c5..0010877ed 100644
  			r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
  			if (r) {
  				dev_err(adev->dev, "hw_init %d failed %d\n", i,
-@@ -3166,6 +3170,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
+@@ -3233,6 +3237,7 @@ static int amdgpu_device_ip_init(struct amdgpu_device *adev)
  					r);
  				goto init_failed;
  			}
@@ -67,7 +66,7 @@ index 7b3f041c5..0010877ed 100644
  			r = adev->ip_blocks[i].version->funcs->hw_init(&adev->ip_blocks[i]);
  			if (r) {
  				dev_err(adev->dev, "hw_init %d failed %d\n", i,
-@@ -4415,6 +4420,8 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
+@@ -4503,6 +4508,8 @@ amdgpu_device_should_register_switcheroo(struct amdgpu_device *adev, bool px)
  int amdgpu_device_init(struct amdgpu_device *adev,
  		       uint32_t flags)
  {
@@ -76,7 +75,7 @@ index 7b3f041c5..0010877ed 100644
  	struct pci_dev *pdev = adev->pdev;
  	int r, i;
  	bool px = false;
-@@ -4622,6 +4629,7 @@ int amdgpu_device_init(struct amdgpu_device *adev,
+@@ -4712,6 +4719,7 @@ int amdgpu_device_init(struct amdgpu_device *adev,
  	amdgpu_set_init_level(adev, AMDGPU_INIT_LEVEL_DEFAULT);
  	/* early init functions */
  	r = amdgpu_device_ip_early_init(adev);
@@ -84,7 +83,7 @@ index 7b3f041c5..0010877ed 100644
  	if (r)
  		return r;
  
-@@ -4770,6 +4778,7 @@ int amdgpu_device_init(struct amdgpu_device *adev,
+@@ -4860,6 +4868,7 @@ int amdgpu_device_init(struct amdgpu_device *adev,
  	drm_mode_config_init(adev_to_drm(adev));
  
  	r = amdgpu_device_ip_init(adev);
@@ -93,10 +92,10 @@ index 7b3f041c5..0010877ed 100644
  		dev_err(adev->dev, "amdgpu_device_ip_init failed\n");
  		amdgpu_vf_error_put(adev, AMDGIM_ERROR_VF_AMDGPU_INIT_FAIL, 0, 0);
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
-index b2033f835..98b801b56 100644
+index 3392bd930..09d0532ba 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
-@@ -357,6 +357,14 @@ void amdgpu_gart_map(struct amdgpu_device *adev, uint64_t offset,
+@@ -362,6 +362,14 @@ void amdgpu_gart_map(struct amdgpu_device *adev, uint64_t offset,
  	if (!drm_dev_enter(adev_to_drm(adev), &idx))
  		return;
  
@@ -112,10 +111,10 @@ index b2033f835..98b801b56 100644
  
  	for (i = 0; i < pages; i++) {
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c
-index d295c15f0..b721f249d 100644
+index ba0a8dc18..e6be9e323 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c
-@@ -168,6 +168,8 @@ static int amdgpu_gem_bo_move_to_gtt_locked(struct amdgpu_device *adev,
+@@ -128,6 +128,8 @@ static int amdgpu_gem_bo_move_to_gtt_locked(struct amdgpu_device *adev,
  					     struct amdgpu_bo *bo)
  {
  	struct ttm_operation_ctx ctx = { false, false };
@@ -124,7 +123,7 @@ index d295c15f0..b721f249d 100644
  
  	if (!bo->tbo.resource || bo->tbo.resource->mem_type != TTM_PL_VRAM)
  		return 0;
-@@ -180,8 +182,19 @@ static int amdgpu_gem_bo_move_to_gtt_locked(struct amdgpu_device *adev,
+@@ -140,8 +142,19 @@ static int amdgpu_gem_bo_move_to_gtt_locked(struct amdgpu_device *adev,
  		return -EBUSY;
  	}
  
@@ -146,10 +145,10 @@ index d295c15f0..b721f249d 100644
  
  static vm_fault_t amdgpu_gem_fault(struct vm_fault *vmf)
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
-index ebe2b4c68..794b999f4 100644
+index 46c0b986d..0202d88b0 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
-@@ -2289,12 +2289,12 @@ u32 amdgpu_gfx_csb_preamble_start(u32 *buffer)
+@@ -2307,12 +2307,12 @@ u32 amdgpu_gfx_csb_preamble_start(u32 *buffer)
  {
  	u32 count = 0;
  
@@ -167,7 +166,7 @@ index ebe2b4c68..794b999f4 100644
  
  	return count;
  }
-@@ -2318,11 +2318,11 @@ u32 amdgpu_gfx_csb_data_parser(struct amdgpu_device *adev, u32 *buffer, u32 coun
+@@ -2336,11 +2336,11 @@ u32 amdgpu_gfx_csb_data_parser(struct amdgpu_device *adev, u32 *buffer, u32 coun
  	for (sect = adev->gfx.rlc.cs_data; sect->section != NULL; ++sect) {
  		for (ext = sect->section; ext->extent != NULL; ++ext) {
  			if (sect->id == SECT_CONTEXT) {
@@ -182,7 +181,7 @@ index ebe2b4c68..794b999f4 100644
  			}
  		}
  	}
-@@ -2338,11 +2338,11 @@ u32 amdgpu_gfx_csb_data_parser(struct amdgpu_device *adev, u32 *buffer, u32 coun
+@@ -2356,11 +2356,11 @@ u32 amdgpu_gfx_csb_data_parser(struct amdgpu_device *adev, u32 *buffer, u32 coun
   */
  void amdgpu_gfx_csb_preamble_end(u32 *buffer, u32 count)
  {
@@ -199,7 +198,7 @@ index ebe2b4c68..794b999f4 100644
  
  /*
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c
-index 869bceb0f..dc7595c42 100644
+index 70f401401..e88879260 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gmc.c
 @@ -166,11 +166,9 @@ int amdgpu_gmc_set_pte_pde(struct amdgpu_device *adev, void *cpu_pt_addr,
@@ -216,10 +215,10 @@ index 869bceb0f..dc7595c42 100644
  
  	return 0;
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c
-index e08f58de4..7fc06ebb0 100644
+index c2f13584a..0d7fb91e6 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c
-@@ -299,6 +299,12 @@ int amdgpu_bo_create_reserved(struct amdgpu_device *adev,
+@@ -301,6 +301,12 @@ int amdgpu_bo_create_reserved(struct amdgpu_device *adev,
  	if (gpu_addr)
  		*gpu_addr = amdgpu_bo_gpu_offset(*bo_ptr);
  
@@ -232,7 +231,7 @@ index e08f58de4..7fc06ebb0 100644
  	if (cpu_addr) {
  		r = amdgpu_bo_kmap(*bo_ptr, cpu_addr);
  		if (r) {
-@@ -355,6 +361,11 @@ int amdgpu_bo_create_kernel(struct amdgpu_device *adev,
+@@ -358,6 +364,11 @@ int amdgpu_bo_create_kernel(struct amdgpu_device *adev,
  	if (r)
  		return r;
  
@@ -244,7 +243,7 @@ index e08f58de4..7fc06ebb0 100644
  	if (*bo_ptr)
  		amdgpu_bo_unreserve(*bo_ptr);
  
-@@ -1358,6 +1369,12 @@ vm_fault_t amdgpu_bo_fault_reserve_notify(struct ttm_buffer_object *bo)
+@@ -1394,6 +1405,12 @@ vm_fault_t amdgpu_bo_fault_reserve_notify(struct ttm_buffer_object *bo)
  	if (amdgpu_res_cpu_visible(adev, bo->resource))
  		return 0;
  
@@ -258,7 +257,7 @@ index e08f58de4..7fc06ebb0 100644
  	if (abo->tbo.pin_count > 0)
  		return VM_FAULT_SIGBUS;
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
-index 5ec5c3ff2..96d4f855b 100644
+index 79313f1f2..b39a227bb 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ring.c
 @@ -32,6 +32,7 @@
@@ -311,10 +310,10 @@ index 5aa830a02..b3a593d7d 100644
  	amdgpu_bo_unreserve(adev->gfx.rlc.save_restore_obj);
  
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
-index 0050a6e7b..77874f858 100644
+index 3d321d88c..d1cf1fb91 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
-@@ -635,6 +635,13 @@ static int amdgpu_ttm_io_mem_reserve(struct ttm_device *bdev,
+@@ -663,6 +663,13 @@ static int amdgpu_ttm_io_mem_reserve(struct ttm_device *bdev,
  
  		mem->bus.offset += adev->gmc.aper_base;
  		mem->bus.is_iomem = true;
@@ -328,7 +327,7 @@ index 0050a6e7b..77874f858 100644
  		break;
  	case AMDGPU_PL_DOORBELL:
  		mem->bus.offset = mem->start << PAGE_SHIFT;
-@@ -668,6 +675,14 @@ static unsigned long amdgpu_ttm_io_mem_pfn(struct ttm_buffer_object *bo,
+@@ -696,6 +703,14 @@ static unsigned long amdgpu_ttm_io_mem_pfn(struct ttm_buffer_object *bo,
  	else if (bo->resource->mem_type == AMDGPU_PL_MMIO_REMAP)
  		return ((uint64_t)(adev->rmmio_remap.bus_addr + cursor.start)) >> PAGE_SHIFT;
  
@@ -343,7 +342,7 @@ index 0050a6e7b..77874f858 100644
  	return (adev->gmc.aper_base + cursor.start) >> PAGE_SHIFT;
  }
  
-@@ -1983,8 +1998,20 @@ int amdgpu_ttm_init(struct amdgpu_device *adev)
+@@ -2013,8 +2028,20 @@ int amdgpu_ttm_init(struct amdgpu_device *adev)
  			"No need to ioremap when real vram size is 0\n");
  	else
  #endif
@@ -367,10 +366,10 @@ index 0050a6e7b..77874f858 100644
  
  	/*
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c
-index 9d934c07f..c6b60bf68 100644
+index e51e05844..acb4d7793 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c
-@@ -606,6 +606,13 @@ static int amdgpu_vram_mgr_new(struct ttm_resource_manager *man,
+@@ -607,6 +607,13 @@ static int amdgpu_vram_mgr_new(struct ttm_resource_manager *man,
  
  	if (adev->gmc.xgmi.connected_to_cpu)
  		vres->base.bus.caching = ttm_cached;
@@ -385,10 +384,10 @@ index 9d934c07f..c6b60bf68 100644
  		vres->base.bus.caching = ttm_write_combined;
  
 diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c
-index 805653923..425823850 100644
+index e8041ab2b..e5652cec0 100644
 --- a/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c
 +++ b/drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c
-@@ -1576,6 +1576,17 @@ static void gfx_v6_0_config_init(struct amdgpu_device *adev)
+@@ -1649,6 +1649,17 @@ static void gfx_v6_0_config_init(struct amdgpu_device *adev)
  	adev->gfx.config.double_offchip_lds_buf = 0;
  }
  
@@ -406,7 +405,7 @@ index 805653923..425823850 100644
  static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
  {
  	u32 gb_addr_config = 0;
-@@ -1584,6 +1595,7 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+@@ -1657,6 +1668,7 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
  	u32 hdp_host_path_cntl;
  	u32 tmp;
  
@@ -414,7 +413,7 @@ index 805653923..425823850 100644
  	switch (adev->asic_type) {
  	case CHIP_TAHITI:
  		adev->gfx.config.max_shader_engines = 2;
-@@ -1712,7 +1724,9 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+@@ -1785,7 +1797,9 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
  		gb_addr_config |= 1 << GB_ADDR_CONFIG__NUM_SHADER_ENGINES__SHIFT;
  	adev->gfx.config.gb_addr_config = gb_addr_config;
  
@@ -424,7 +423,7 @@ index 805653923..425823850 100644
  	WREG32(mmDMIF_ADDR_CONFIG, gb_addr_config);
  	WREG32(mmDMIF_ADDR_CALC, gb_addr_config);
  	WREG32(mmHDP_ADDR_CONFIG, gb_addr_config);
-@@ -1727,13 +1741,18 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+@@ -1800,14 +1814,20 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
  	}
  #endif
  	gfx_v6_0_tiling_mode_table_init(adev);
@@ -432,6 +431,8 @@ index 805653923..425823850 100644
  
  	gfx_v6_0_setup_rb(adev);
 +	gfx_v6_0_diag_gb(adev, "after-rb");
+ 	gfx_v6_0_setup_tcc(adev);
++	gfx_v6_0_diag_gb(adev, "after-tcc");
  
  	gfx_v6_0_setup_spi(adev);
 +	gfx_v6_0_diag_gb(adev, "after-spi");
@@ -443,7 +444,7 @@ index 805653923..425823850 100644
  
  	WREG32(mmCP_QUEUE_THRESHOLDS,
  		((0x16 << CP_QUEUE_THRESHOLDS__ROQ_IB1_START__SHIFT) |
-@@ -1782,6 +1801,24 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
+@@ -1856,6 +1876,24 @@ static void gfx_v6_0_constants_init(struct amdgpu_device *adev)
  	WREG32(mmPA_CL_ENHANCE, PA_CL_ENHANCE__CLIP_VTX_REORDER_ENA_MASK |
  				(3 << PA_CL_ENHANCE__NUM_CLIP_SEQ__SHIFT));
  
@@ -468,7 +469,7 @@ index 805653923..425823850 100644
  	udelay(50);
  }
  
-@@ -1790,7 +1827,7 @@ static int gfx_v6_0_ring_test_ring(struct amdgpu_ring *ring)
+@@ -1864,7 +1902,7 @@ static int gfx_v6_0_ring_test_ring(struct amdgpu_ring *ring)
  	struct amdgpu_device *adev = ring->adev;
  	uint32_t tmp = 0;
  	unsigned i;
@@ -477,7 +478,7 @@ index 805653923..425823850 100644
  
  	WREG32(mmSCRATCH_REG0, 0xCAFEDEAD);
  
-@@ -1798,10 +1835,23 @@ static int gfx_v6_0_ring_test_ring(struct amdgpu_ring *ring)
+@@ -1872,10 +1910,23 @@ static int gfx_v6_0_ring_test_ring(struct amdgpu_ring *ring)
  	if (r)
  		return r;
  
@@ -505,7 +506,7 @@ index 805653923..425823850 100644
  
  	for (i = 0; i < adev->usec_timeout; i++) {
  		tmp = RREG32(mmSCRATCH_REG0);
-@@ -1998,6 +2048,31 @@ static int gfx_v6_0_cp_gfx_load_microcode(struct amdgpu_device *adev)
+@@ -2068,6 +2119,31 @@ static int gfx_v6_0_cp_gfx_load_microcode(struct amdgpu_device *adev)
  	WREG32(mmCP_CE_UCODE_ADDR, 0);
  	WREG32(mmCP_ME_RAM_WADDR, 0);
  	WREG32(mmCP_ME_RAM_RADDR, 0);
@@ -537,7 +538,7 @@ index 805653923..425823850 100644
  	return 0;
  }
  
-@@ -2114,8 +2189,127 @@ static int gfx_v6_0_cp_gfx_resume(struct amdgpu_device *adev)
+@@ -2184,8 +2260,127 @@ static int gfx_v6_0_cp_gfx_resume(struct amdgpu_device *adev)
  	/* start the rings */
  	gfx_v6_0_cp_gfx_start(adev);
  	r = amdgpu_ring_test_helper(ring);
@@ -666,7 +667,7 @@ index 805653923..425823850 100644
  
  	return 0;
  }
-@@ -2381,6 +2575,7 @@ static int gfx_v6_0_rlc_init(struct amdgpu_device *adev)
+@@ -2437,6 +2632,7 @@ static int gfx_v6_0_rlc_init(struct amdgpu_device *adev)
  		adev->gfx.rlc.clear_state_size = gfx_v6_0_get_csb_size(adev);
  		dws = adev->gfx.rlc.clear_state_size + (256 / 4);
  
@@ -674,7 +675,7 @@ index 805653923..425823850 100644
  		r = amdgpu_bo_create_reserved(adev, dws * 4, PAGE_SIZE,
  					      AMDGPU_GEM_DOMAIN_VRAM |
  					      AMDGPU_GEM_DOMAIN_GTT,
-@@ -2399,6 +2594,20 @@ static int gfx_v6_0_rlc_init(struct amdgpu_device *adev)
+@@ -2455,6 +2651,20 @@ static int gfx_v6_0_rlc_init(struct amdgpu_device *adev)
  		dst_ptr[0] = cpu_to_le32(upper_32_bits(reg_list_mc_addr));
  		dst_ptr[1] = cpu_to_le32(lower_32_bits(reg_list_mc_addr));
  		dst_ptr[2] = cpu_to_le32(adev->gfx.rlc.clear_state_size);
@@ -695,7 +696,7 @@ index 805653923..425823850 100644
  		gfx_v6_0_get_csb_buffer(adev, &dst_ptr[(256/4)]);
  		amdgpu_bo_kunmap(adev->gfx.rlc.clear_state_obj);
  		amdgpu_bo_unreserve(adev->gfx.rlc.clear_state_obj);
-@@ -2541,6 +2750,13 @@ static int gfx_v6_0_rlc_resume(struct amdgpu_device *adev)
+@@ -2597,6 +2807,13 @@ static int gfx_v6_0_rlc_resume(struct amdgpu_device *adev)
  	gfx_v6_0_enable_lbpw(adev, gfx_v6_0_lbpw_supported(adev));
  	adev->gfx.rlc.funcs->start(adev);
  
@@ -709,7 +710,7 @@ index 805653923..425823850 100644
  	return 0;
  }
  
-@@ -2867,9 +3083,9 @@ static void gfx_v6_0_get_csb_buffer(struct amdgpu_device *adev, u32 *buffer)
+@@ -2923,9 +3140,9 @@ static void gfx_v6_0_get_csb_buffer(struct amdgpu_device *adev, u32 *buffer)
  	count = amdgpu_gfx_csb_preamble_start(buffer);
  	count = amdgpu_gfx_csb_data_parser(adev, buffer, count);
  
@@ -722,7 +723,7 @@ index 805653923..425823850 100644
  
  	amdgpu_gfx_csb_preamble_end(buffer, count);
  }
-@@ -3055,13 +3271,17 @@ static int gfx_v6_0_sw_init(struct amdgpu_ip_block *ip_block)
+@@ -3129,13 +3346,17 @@ static int gfx_v6_0_sw_init(struct amdgpu_ip_block *ip_block)
  	if (r)
  		return r;
  
@@ -740,7 +741,7 @@ index 805653923..425823850 100644
  	if (r) {
  		DRM_ERROR("Failed to init rlc BOs!\n");
  		return r;
-@@ -3071,6 +3291,7 @@ static int gfx_v6_0_sw_init(struct amdgpu_ip_block *ip_block)
+@@ -3145,6 +3366,7 @@ static int gfx_v6_0_sw_init(struct amdgpu_ip_block *ip_block)
  		ring = &adev->gfx.gfx_ring[i];
  		ring->ring_obj = NULL;
  		sprintf(ring->name, "gfx");
@@ -748,7 +749,7 @@ index 805653923..425823850 100644
  		r = amdgpu_ring_init(adev, ring, 2048,
  				     &adev->gfx.eop_irq,
  				     AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP,
-@@ -3130,15 +3351,19 @@ static int gfx_v6_0_hw_init(struct amdgpu_ip_block *ip_block)
+@@ -3205,15 +3427,19 @@ static int gfx_v6_0_hw_init(struct amdgpu_ip_block *ip_block)
  	int r;
  	struct amdgpu_device *adev = ip_block->adev;
  
@@ -981,5 +982,5 @@ index 1df00f8a2..f28962ca7 100644
  	return amdgpu_irq_init(adev);
  }
 -- 
-2.47.3
+2.43.0
 

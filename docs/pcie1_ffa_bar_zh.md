@@ -306,7 +306,7 @@ VRAM 的帧缓冲内容。
 1. **amdgpu 已迁移并可用**：X11 GNOME、Weston 和 GNOME Wayland 均已
    跑通（radeonsi/GLES 3.2）；ACL/XATTR 配置已补齐，GDM greeter 的
    板级 PAM 显示兼容库注入已禁用。
-2. **诊断打印**：仓库补丁只保留 `dev_dbg`，CI 从干净的 `v6.18`
+2. **诊断打印**：仓库补丁只保留 `dev_dbg`，CI 从干净的 `v6.18.66`
    应用补丁，不再包含板端临时 `DIAG618` 输出。
 3. **桌面栈**：X11、Weston 和 GNOME Wayland 已验证；4K↔1080p
    切换由补丁 0015 修复，启动 `ttm_bo_unpin` 告警由 0016 修复。
@@ -437,7 +437,7 @@ BAR2（`0xea100000` + `0x8500` 起始的 scratch 寄存器区）上，5.10 内�
 
 ### 11.1 为什么 radeon 在本板走不通
 
-不是 radeon 有 bug，而是它的两个前提在这块板子上都不成立：
+radeon 在这块板子上跑不起来，因为它的两个前提都不成立：
 
 1. **它假设 VRAM 可以由 CPU 直接映射并随意写。**
    radeon 的 TTM `io_mem_reserve` 把所有 VRAM BO 的 CPU 映射指向 BAR
@@ -527,7 +527,7 @@ GPU 作业、由 SDMA 把 PTE 写入 VRAM，当时怀疑方向是 GPU 侧 DMA；
 这与 radeon 最初 `si_get_csb_buffer()` 崩溃是同一类代码；radeon 当时通过把
 VRAM 映射改成 Device（`ttm_uncached`）解决。amdgpu 这边的映射已确认是
 Device（`res->bus.caching=0`、每-BO `ioremap()`、无 `aper_base_kaddr`），
-所以还需要检查这个 clear-state BO 的实际落点与大小是否都在 56 MiB 窗口内。
+所以下一步要检查这个 clear-state BO 的实际落点与大小是否都在 56 MiB 窗口内。
 
 ### 11.6 amdgpu SError 的最终根因与修复（2026-11-26）
 

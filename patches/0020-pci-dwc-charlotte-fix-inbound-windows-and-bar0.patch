@@ -1,16 +1,16 @@
-From 3ece846c936ac606548a79f399805cb802f868e7 Mon Sep 17 00:00:00 2001
-From: hisi-9000c formal <buildbot@localhost>
-Date: Mon, 30 Nov 2026 02:29:14 +0800
-Subject: [PATCH 2/2] pci: dwc: charlotte fix inbound DMA windows and BAR0
+From 8022726b7516b117ae90c08ff1302535e267057a Mon Sep 17 00:00:00 2001
+From: hisi-9000c buildbot <buildbot@localhost>
+Date: Sat, 5 Dec 2026 11:04:20 +0000
+Subject: [PATCH] pci: dwc: charlotte fix inbound DMA windows and BAR0 
  relocation
 
 Use the working tree's inbound iATU windows for 4-16 GiB, keep the BAR0 relocation and the iATU diagnostics that the board needs, and record the outbound/inbound ATU state for debugging.
 ---
  drivers/pci/controller/dwc/pcie-charlotte.c   | 12 +++--
- .../pci/controller/dwc/pcie-designware-host.c | 53 ++++++++++++++++++
+ .../pci/controller/dwc/pcie-designware-host.c | 54 +++++++++++++++++++
  drivers/pci/controller/dwc/pcie-designware.c  | 54 +++++++++++++++++++
  drivers/pci/controller/dwc/pcie-designware.h  |  2 +
- 4 files changed, 116 insertions(+), 5 deletions(-)
+ 4 files changed, 117 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-charlotte.c b/drivers/pci/controller/dwc/pcie-charlotte.c
 index 1d705747a..f5cca1ed4 100644
@@ -43,7 +43,7 @@ index 1d705747a..f5cca1ed4 100644
  
  	val |= PCIE_LTSSM_ENABLE_BIT;
 diff --git a/drivers/pci/controller/dwc/pcie-designware-host.c b/drivers/pci/controller/dwc/pcie-designware-host.c
-index e92513c5b..3ecbde410 100644
+index 48e4a887b..eda90e828 100644
 --- a/drivers/pci/controller/dwc/pcie-designware-host.c
 +++ b/drivers/pci/controller/dwc/pcie-designware-host.c
 @@ -565,6 +565,45 @@ static int dw_pcie_host_get_resources(struct dw_pcie_rp *pp)
@@ -92,9 +92,9 @@ index e92513c5b..3ecbde410 100644
  int dw_pcie_host_init(struct dw_pcie_rp *pp)
  {
  	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
-@@ -673,6 +712,20 @@ int dw_pcie_host_init(struct dw_pcie_rp *pp)
- 		/* Ignore errors, the link may come up later */
- 		dw_pcie_wait_for_link(pci);
+@@ -667,6 +706,21 @@ int dw_pcie_host_init(struct dw_pcie_rp *pp)
+ 	/* Ignore errors, the link may come up later */
+ 	dw_pcie_wait_for_link(pci);
  
 +	if (of_device_is_compatible(dev->of_node, "hisilicon,charlotte-pcie")) {
 +		struct dw_diag_notifier *diag;
@@ -110,14 +110,15 @@ index e92513c5b..3ecbde410 100644
 +				dev_warn(dev, "DIAG618 notifier failed: %d\n", ret);
 +		}
 +	}
++
  	ret = pci_host_probe(bridge);
  	if (ret)
  		goto err_stop_link;
 diff --git a/drivers/pci/controller/dwc/pcie-designware.c b/drivers/pci/controller/dwc/pcie-designware.c
-index c64421699..f1e214467 100644
+index f2e2dbae0..189a71783 100644
 --- a/drivers/pci/controller/dwc/pcie-designware.c
 +++ b/drivers/pci/controller/dwc/pcie-designware.c
-@@ -543,6 +543,60 @@ static inline void dw_pcie_writel_atu_ib(struct dw_pcie *pci, u32 index, u32 reg
+@@ -600,6 +600,60 @@ static inline void dw_pcie_writel_atu_ib(struct dw_pcie *pci, u32 index, u32 reg
  	dw_pcie_writel_atu(pci, PCIE_ATU_REGION_DIR_IB, index, reg, val);
  }
  
@@ -179,10 +180,10 @@ index c64421699..f1e214467 100644
  			     u64 parent_bus_addr, u64 pci_addr, u64 size)
  {
 diff --git a/drivers/pci/controller/dwc/pcie-designware.h b/drivers/pci/controller/dwc/pcie-designware.h
-index e995f692a..d2032a0a9 100644
+index c01634c02..1b162883e 100644
 --- a/drivers/pci/controller/dwc/pcie-designware.h
 +++ b/drivers/pci/controller/dwc/pcie-designware.h
-@@ -567,6 +567,8 @@ int dw_pcie_wait_for_link(struct dw_pcie *pci);
+@@ -577,6 +577,8 @@ int dw_pcie_wait_for_link(struct dw_pcie *pci);
  int dw_pcie_link_get_max_link_width(struct dw_pcie *pci);
  int dw_pcie_prog_outbound_atu(struct dw_pcie *pci,
  			      const struct dw_pcie_ob_atu_cfg *atu);
@@ -192,5 +193,5 @@ index e995f692a..d2032a0a9 100644
  			     u64 parent_bus_addr, u64 pci_addr, u64 size);
  int dw_pcie_prog_ep_inbound_atu(struct dw_pcie *pci, u8 func_no, int index,
 -- 
-2.47.3
+2.43.0
 
